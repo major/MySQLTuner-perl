@@ -63,10 +63,14 @@ subtest 'Subtest 1: Workflow YAML Syntax, Schema, and Step Ordering' => sub {
     my $wf_file = File::Spec->catfile($PROJECT_ROOT, '.github', 'workflows', 'pull_request.yml');
     ok(-f $wf_file, "Workflow file exists at $wf_file");
 
-    # 1.1 Python YAML parser verification
-    my ($py_exit, $py_out) = run_cmd("python3 -c \"import yaml; wf = yaml.safe_load(open('.github/workflows/pull_request.yml')); assert 'jobs' in wf; assert 'doc-lint' in wf['jobs']; print('PARSER_OK')\"");
-    is($py_exit, 0, "Python yaml.safe_load validates pull_request.yml without syntax errors");
-    like($py_out, qr/PARSER_OK/, "Parsed 'jobs' and 'doc-lint' successfully");
+    # 1.1 Python YAML parser verification (skip gracefully in minimal chroot without PyYAML)
+    SKIP: {
+        my ($has_yaml_rc, undef) = run_cmd("python3 -c \"import yaml\"");
+        skip "python3 PyYAML module not installed in this environment", 2 if $has_yaml_rc != 0;
+        my ($py_exit, $py_out) = run_cmd("python3 -c \"import yaml; wf = yaml.safe_load(open('.github/workflows/pull_request.yml')); assert 'jobs' in wf; assert 'doc-lint' in wf['jobs']; print('PARSER_OK')\"");
+        is($py_exit, 0, "Python yaml.safe_load validates pull_request.yml without syntax errors");
+        like($py_out, qr/PARSER_OK/, "Parsed 'jobs' and 'doc-lint' successfully");
+    }
 
     # 1.2 Inspect job configuration
     open my $fh, '<', $wf_file or die "Cannot open $wf_file: $!";

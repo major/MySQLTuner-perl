@@ -145,16 +145,21 @@ if (-f $qa_file) {
     $matrix_md .= "\n<!-- SPEC_TEST_MATRIX_END -->";
 
     # Replace matrix block or append to the end of QUALITY_AND_TESTING.md
-    if ($qa_content =~ /<!-- SPEC_TEST_MATRIX_START -->.*?<!-- SPEC_TEST_MATRIX_END -->/s) {
-        $qa_content =~ s/<!-- SPEC_TEST_MATRIX_START -->.*?<!-- SPEC_TEST_MATRIX_END -->/$matrix_md/s;
+    my $updated_qa_content = $qa_content;
+    if ($updated_qa_content =~ /<!-- SPEC_TEST_MATRIX_START -->.*?<!-- SPEC_TEST_MATRIX_END -->/s) {
+        $updated_qa_content =~ s/<!-- SPEC_TEST_MATRIX_START -->.*?<!-- SPEC_TEST_MATRIX_END -->/$matrix_md/s;
     } else {
-        $qa_content .= "\n\n## 🗺️ Verification Traceability Matrix\n\n$matrix_md\n";
+        $updated_qa_content .= "\n\n## 🗺️ Verification Traceability Matrix\n\n$matrix_md\n";
     }
 
-    open(my $qout, '>', $qa_file) or die "Cannot write $qa_file: $!";
-    print $qout $qa_content;
-    close($qout);
-    print "[OK] QA matrix successfully updated in $qa_file.\n";
+    if ($updated_qa_content eq $qa_content) {
+        print "[OK] QA matrix already up to date in $qa_file.\n";
+    } else {
+        open(my $qout, '>', $qa_file) or die "Cannot write $qa_file: $!";
+        print $qout $updated_qa_content;
+        close($qout);
+        print "[OK] QA matrix successfully updated in $qa_file.\n";
+    }
 } else {
     warn "[WARN] QUALITY_AND_TESTING.md not found. Matrix update skipped.\n";
 }
