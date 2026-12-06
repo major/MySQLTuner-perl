@@ -18904,7 +18904,11 @@ sub dump_csv_files {
   audit_tls_ciphers_protocols
 );
 
-@REPORT_SECTIONS = map { no strict 'refs'; \&$_ } @REPORT_SECTION_NAMES;
+# Perl 5.16 compatibility (#1055): avoid 'no' pragma directly inside map { ... } expression block
+{
+    no strict 'refs';
+    @REPORT_SECTIONS = map { \&{$_} } @REPORT_SECTION_NAMES;
+}
 
 # ---------------------------------------------------------------------------
 # BEGIN 'MAIN'
