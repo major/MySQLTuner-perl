@@ -8,7 +8,7 @@ output contract for AI integrations.
 | Attribute | Value | Notes |
 | :--- | :--- | :--- |
 | Server Name | `mysqltuner-mcp` | Zero external dependencies (Python 3 stdlib only) |
-| Server Version | `2.9.4` | Synchronized with `mysqltuner.pl` |
+| Server Version | `2.9.5` | Synchronized with `mysqltuner.pl` |
 | Protocol Version | `2024-11-05` | JSON-RPC `2.0` (`initialize`, `tools/list`, `tools/call`, `resources/list`, `resources/read`) |
 | Stdio Transport | Default mode | Reads line-delimited JSON-RPC on `stdin`, emits responses on `stdout` |
 | SSE HTTP Transport | `--sse` (`--host`, `--port`) | Defaults `127.0.0.1:8000`; endpoints `GET /sse`, `POST /message`, `GET /health` |

@@ -6,7 +6,7 @@ and storage engine coverage in `mysqltuner.pl`.
 ## Indicator Catalog Summary (`--list-indicators`)
 
 Executing `perl mysqltuner.pl --list-indicators` exports the static catalog in
-offline JSON without connecting to a database (`version`: `2.9.4`).
+offline JSON without connecting to a database (`version`: `2.9.5`).
 
 | Metric | Count | JSON Field | Description |
 | :--- | :--- | :--- | :--- |

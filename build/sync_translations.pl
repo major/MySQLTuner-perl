@@ -2,7 +2,7 @@
 # ===========================================================================
 # Script:      build/sync_translations.pl
 # Description: Automated Synchronization & Invariant Verification for
-#              Multilingual README files (English, French, Italian, Russian).
+#              Multilingual README files (English, French, Italian, Russian, Vietnamese).
 # Author:      Jean-Marie Renouard / Antigravity
 # Project:     MySQLTuner-perl
 # ===========================================================================
@@ -19,12 +19,14 @@ use FindBin;
 use Cwd qw(abs_path);
 
 my $PROJECT_ROOT = abs_path(File::Spec->catdir($FindBin::Bin, '..'));
+my $README_DIR   = $ENV{MYSQLTUNER_README_DIR} || $PROJECT_ROOT;
 
 my @README_FILES = (
     { file => 'README.md',    lang => 'en', name => 'English' },
     { file => 'README.fr.md', lang => 'fr', name => 'French' },
     { file => 'README.it.md', lang => 'it', name => 'Italian' },
     { file => 'README.ru.md', lang => 'ru', name => 'Russian' },
+    { file => 'README.vi.md', lang => 'vi', name => 'Vietnamese' },
 );
 
 my @EXPECTED_SKILLS = qw(
@@ -105,9 +107,9 @@ sub extract_skills_from_content {
 sub extract_faq_questions {
     my ($content) = @_;
     my @questions;
-    if ($content =~ /(?:FAQ|Часто задаваемые вопросы)\s*--\s*\n(.*?)(?=MySQLTuner\s+(?:and|et|e|и)\s+Vagrant)/si) {
+    if ($content =~ /(?:FAQ|Часто задаваемые вопросы)\s*--\s*\n(.*?)(?=MySQLTuner\s+(?:and|et|e|и|và)\s+Vagrant)/si) {
         my $faq_part = $1;
-        while ($faq_part =~ /\*\*(?:Question|Domanda|Вопрос)\s*:\s*([^\n?*]+)\??\*\*/gi) {
+        while ($faq_part =~ /\*\*(?:Question|Domanda|Вопрос|Câu hỏi)\s*:\s*([^\n?*]+)\??\*\*/gi) {
             my $q = $1;
             $q =~ s/^\s+|\s+$//g;
             push @questions, $q;
@@ -119,7 +121,7 @@ sub extract_faq_questions {
 sub count_usage_examples {
     my ($content) = @_;
     my $count = 0;
-    while ($content =~ /^\*\*(?:Usage|Utilisation|Utilizzo|Использование)\s*:\*\*/mg) {
+    while ($content =~ /^\*\*(?:Usage|Utilisation|Utilizzo|Использование|Cách dùng)\s*:\*\*/mg) {
         $count++;
     }
     return $count;
@@ -136,7 +138,7 @@ sub run_audit {
     # 1. Line counts parity
     my %line_counts;
     for my $item (@README_FILES) {
-        my $path = File::Spec->catfile($PROJECT_ROOT, $item->{file});
+        my $path = File::Spec->catfile($README_DIR, $item->{file});
         my $content = read_file_content($path);
         my $lines = count_lines($content);
         $line_counts{$item->{file}} = $lines;
@@ -158,7 +160,7 @@ sub run_audit {
     print "  Checking Version Badges (target: $target_ver)...\n";
     for my $item (@README_FILES) {
         my $f = $item->{file};
-        my $content = read_file_content(File::Spec->catfile($PROJECT_ROOT, $f));
+        my $content = read_file_content(File::Spec->catfile($README_DIR, $f));
         my $badge_pattern = qr{https://img\.shields\.io/badge/version-\Q$target_ver\E-blue\.svg};
         my $release_pattern = qr{https://github\.com/major/MySQLTuner-perl/releases/tag/v\Q$target_ver\E};
         if ($content =~ $badge_pattern && $content =~ $release_pattern) {
@@ -173,7 +175,7 @@ sub run_audit {
     print "  Checking Skills Catalog (expected: " . scalar(@skills) . " skills)...\n";
     for my $item (@README_FILES) {
         my $f = $item->{file};
-        my $content = read_file_content(File::Spec->catfile($PROJECT_ROOT, $f));
+        my $content = read_file_content(File::Spec->catfile($README_DIR, $f));
         my @found = extract_skills_from_content($content);
         if (@found == @skills) {
             print "    [OK] $f lists all " . scalar(@skills) . " skill slugs\n";
@@ -187,7 +189,7 @@ sub run_audit {
     print "  Checking Prerequisites (Perl 5.6 and perldoc link)...\n";
     for my $item (@README_FILES) {
         my $f = $item->{file};
-        my $content = read_file_content(File::Spec->catfile($PROJECT_ROOT, $f));
+        my $content = read_file_content(File::Spec->catfile($README_DIR, $f));
         if ($content =~ /Perl 5\.6/ && $content =~ /perldoc\.pod/) {
             print "    [OK] $f contains Perl 5.6 prerequisite with perldoc link\n";
         } else {
@@ -200,7 +202,7 @@ sub run_audit {
     print "  Checking Privileges SQL Blocks (3 GRANT statements)...\n";
     for my $item (@README_FILES) {
         my $f = $item->{file};
-        my $content = read_file_content(File::Spec->catfile($PROJECT_ROOT, $f));
+        my $content = read_file_content(File::Spec->catfile($README_DIR, $f));
         my $missing_grants = 0;
         for my $grant (@EXPECTED_SQL_GRANTS) {
             unless (index($content, $grant) != -1) {
@@ -216,7 +218,7 @@ sub run_audit {
     print "  Checking Download & Installation Snippets...\n";
     for my $item (@README_FILES) {
         my $f = $item->{file};
-        my $content = read_file_content(File::Spec->catfile($PROJECT_ROOT, $f));
+        my $content = read_file_content(File::Spec->catfile($README_DIR, $f));
         my $missing_downloads = 0;
         for my $snippet (@EXPECTED_DOWNLOAD_SNIPPETS) {
             unless (index($content, $snippet) != -1) {
@@ -229,11 +231,11 @@ sub run_audit {
     }
 
     # 7. Specific usage example count
-    my $en_usage_cnt = count_usage_examples(read_file_content(File::Spec->catfile($PROJECT_ROOT, 'README.md')));
+    my $en_usage_cnt = count_usage_examples(read_file_content(File::Spec->catfile($README_DIR, 'README.md')));
     print "  Checking Specific Usage Examples Count (target: $en_usage_cnt blocks)...\n";
     for my $item (@README_FILES) {
         my $f = $item->{file};
-        my $content = read_file_content(File::Spec->catfile($PROJECT_ROOT, $f));
+        my $content = read_file_content(File::Spec->catfile($README_DIR, $f));
         my $cnt = count_usage_examples($content);
         if ($cnt == $en_usage_cnt) {
             print "    [OK] $f contains $cnt usage example blocks\n";
@@ -244,12 +246,12 @@ sub run_audit {
     }
 
     # 8. FAQ Question Count & Sequence
-    my @en_faq = extract_faq_questions(read_file_content(File::Spec->catfile($PROJECT_ROOT, 'README.md')));
+    my @en_faq = extract_faq_questions(read_file_content(File::Spec->catfile($README_DIR, 'README.md')));
     my $en_faq_cnt = scalar @en_faq;
     print "  Checking FAQ Question Count (target: $en_faq_cnt questions)...\n";
     for my $item (@README_FILES) {
         my $f = $item->{file};
-        my $content = read_file_content(File::Spec->catfile($PROJECT_ROOT, $f));
+        my $content = read_file_content(File::Spec->catfile($README_DIR, $f));
         my @faq = extract_faq_questions($content);
         if (@faq == $en_faq_cnt) {
             print "    [OK] $f contains $en_faq_cnt FAQ questions\n";
@@ -273,12 +275,12 @@ sub run_sync {
     my $target_ver = get_target_version();
     print "Synchronizing Multilingual README Translations (Version: $target_ver)...\n";
 
-    my $en_content = read_file_content(File::Spec->catfile($PROJECT_ROOT, 'README.md'));
+    my $en_content = read_file_content(File::Spec->catfile($README_DIR, 'README.md'));
 
     for my $item (@README_FILES) {
         next if $item->{file} eq 'README.md';
         my $f = $item->{file};
-        my $path = File::Spec->catfile($PROJECT_ROOT, $f);
+        my $path = File::Spec->catfile($README_DIR, $f);
         my $content = read_file_content($path);
         my $orig = $content;
 

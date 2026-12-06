@@ -1,5 +1,5 @@
 #!/usr/bin/env perl
-# mysqltuner.pl - Version 2.9.4
+# mysqltuner.pl - Version 2.9.5
 # High Performance MySQL Tuning Script
 # Copyright (C) 2015-2026 Jean-Marie Renouard - jmrenouard@gmail.com
 # Copyright (C) 2006-2026 Major Hayden - major@mhtx.net
@@ -71,7 +71,7 @@ sub _format_sql_setting_value;
 our $is_win = $^O eq 'MSWin32';
 
 # Set up a few variables for use in the script
-our $tunerversion = "2.9.4";
+our $tunerversion = "2.9.5";
 our ( @adjvars, @generalrec, @modeling, @sysrec, @secrec );
 our ( %result, %myvar, %real_vars, %mystat, %mycalc, %myrepl, %myreplicas,
     $dummyselect );
@@ -1008,6 +1008,37 @@ sub _subroutine_to_category {
     return 'General';
 }
 
+sub _normalize_indicator_label {
+    my ( $type, $snippet, $is_commented ) = @_;
+    return '' if $is_commented;
+    return '' unless defined $type && defined $snippet;
+    return '' if $type eq 'rec';
+
+    if ( $snippet =~
+        /^\s*\(?\s*(?:sprintf\s*\(\s*)?(['"])((?:\\.|(?!\1).)+)\1/s )
+    {
+        my $msg = $2;
+        $msg =~ s/\\(['"\\])/$1/g;
+        $msg =~ s/\\[nt]/ /g;
+        $msg =~ s/`/'/g;
+        $msg =~ s/\s+/ /g;
+        $msg =~ s/^\s+|\s+$//g;
+        $msg =~ s/^\+--\s*//;
+        $msg =~ s/^\s+|\s+$//g;
+
+        return '' unless length($msg) >= 12;
+        return '' unless $msg =~ /[A-Za-z]{2,}.*\s+.*[A-Za-z]{2,}/;
+        return '' if $msg =~ /^%[-0-9.]*[sdfx]/;
+        return '' if $msg =~ /^\$\w+\s*$/;
+        return ''
+          if $msg =~
+/(?:sprintf\s*\(|#"Skip|them for now|\{\s*$|^\s*\$[A-Za-z_][A-Za-z0-9_\[\]\{\}'"]*\s*$)/;
+        return $msg;
+    }
+
+    return '';
+}
+
 sub get_indicator_export_data {
     my $file = __FILE__;
     if ( !defined $file || !-f $file ) {
@@ -1062,6 +1093,13 @@ sub get_indicator_export_data {
         {
             my $func = $1;
             my $p    = pos($code);
+
+            my $line_start = rindex( $code, "\n", $p - length($func) );
+            $line_start = ( $line_start < 0 ) ? 0 : $line_start + 1;
+            my $before_match =
+              substr( $code, $line_start,
+                ( $p - length($func) ) - $line_start );
+            my $is_commented = ( $before_match =~ /^\s*#/ ) ? 1 : 0;
 
             while ($sub_idx < $#sub_positions
                 && $sub_positions[ $sub_idx + 1 ][0] <= $p )
@@ -1122,10 +1160,14 @@ sub get_indicator_export_data {
             $desc =~ s/['"]\s*\.\s*['"]//g;
             $desc =~ s/\s+/ /g;
 
+            my $clean_label =
+              _normalize_indicator_label( $type, substr( $code, $p, 1000 ),
+                $is_commented );
+
             my $category = _subroutine_to_category( $sub_name, $cat_hint );
 
-            if ( length($desc) && exists $diag_names{$type} ) {
-                $diag_names{$type}{$desc} = 1;
+            if ( length($clean_label) && exists $diag_names{$type} ) {
+                $diag_names{$type}{$clean_label} = 1;
             }
 
             $id_seq++;
@@ -1138,6 +1180,7 @@ sub get_indicator_export_data {
                 status      => $type,
                 type        => $type,
                 description => $desc,
+                clean_label => $clean_label,
               };
         }
     }
@@ -3803,7 +3846,7 @@ sub mysql_cloud_discovery {
     }
 
     # 2. GCP Detection (Cloud SQL)
-    elsif ( ( $myvar{'version_comment'} // '' ) =~ /Google/i
+    elsif (( $myvar{'version_comment'} // '' ) =~ /Google/i
         || defined $myvar{'cloudsql_instance_id'}
         || ( $myvar{'socket'} // '' ) =~ m{/cloudsql/} )
     {
@@ -5199,7 +5242,7 @@ sub write_manifest_files {
     }
 
     my $json_content =
-      "{\n  \"version\": \"" . ( $tunerversion // '2.9.4' ) . "\",\n";
+      "{\n  \"version\": \"" . ( $tunerversion // '2.9.5' ) . "\",\n";
     $json_content .= "  \"exported_at\": \"" . scalar( gmtime() ) . " UTC\",\n";
     $json_content .= "  \"total_files\": $total_files,\n";
     $json_content .= "  \"total_size_bytes\": $total_size,\n";
@@ -5215,7 +5258,7 @@ sub write_manifest_files {
 
     my $meta_content = "MySQLTuner Offline Diagnostic Snapshot Metadata\n";
     $meta_content .= "================================================\n";
-    $meta_content .= "Version: " . ( $tunerversion // '2.9.4' ) . "\n";
+    $meta_content .= "Version: " . ( $tunerversion // '2.9.5' ) . "\n";
     $meta_content .= "Exported At: " . scalar( gmtime() ) . " UTC\n";
     $meta_content .= "Host: " . ( $myvar{'hostname'} // 'unknown' ) . "\n";
     $meta_content .=
@@ -5951,7 +5994,7 @@ sub log_file_recommendations {
     }
 
     # Try to find logs from docker/podman if file doesn't exist locally
-    elsif ( !-f "$myvar{'log_error'}"
+    elsif (!-f "$myvar{'log_error'}"
         && $myvar{'log_error'} !~ /^(docker|podman|kubectl|systemd):/
         && !is_docker() )
     {
@@ -12228,7 +12271,7 @@ sub mariadb_xtradb {
     infoprint "XtraDB is enabled.";
     infoprint "Note that MariaDB 10.2 makes use of InnoDB, not XtraDB."
 
-    # Not implemented
+      # Not implemented
 }
 
 # Recommendations for RocksDB
@@ -13631,7 +13674,8 @@ sub mysql_innodb {
         if ( defined $mystat{'Innodb_buffer_pool_pages_free'} ) {
             infoprint " +-- InnoDB Buffer Free: "
               . hr_bytes(
-                $mystat{'Innodb_buffer_pool_pages_free'} * $bp_page_size ) . "";
+                $mystat{'Innodb_buffer_pool_pages_free'} * $bp_page_size )
+              . "";
         }
         if ( defined $mystat{'Innodb_buffer_pool_pages_total'} ) {
             my $bp_pages_free = $mystat{'Innodb_buffer_pool_pages_free'} // 0;
@@ -13980,7 +14024,7 @@ sub mysql_innodb {
         infoprint
 "innodb_buffer_pool_chunk_size is set to 'autosize' (0) in MariaDB >= 10.8. Skipping chunk size checks.";
     }
-    elsif ( !defined( $myvar{'innodb_buffer_pool_chunk_size'} )
+    elsif (!defined( $myvar{'innodb_buffer_pool_chunk_size'} )
         || $myvar{'innodb_buffer_pool_chunk_size'} == 0
         || !defined( $myvar{'innodb_buffer_pool_size'} )
         || $myvar{'innodb_buffer_pool_size'} == 0
@@ -14076,7 +14120,7 @@ sub mysql_innodb {
         infoprint
 "InnoDB Write Log efficiency: metrics are not reliable (writes > write requests)";
     }
-    elsif ( defined $mycalc{'pct_write_efficiency'}
+    elsif (defined $mycalc{'pct_write_efficiency'}
         && $mycalc{'pct_write_efficiency'} < 90
         && defined $mystat{'Innodb_log_waits'}
         && $mystat{'Innodb_log_waits'} > 0 )
@@ -18406,8 +18450,7 @@ HTML
         }
 
         my $json = JSON::PP->new->allow_nonref->canonical;
-        print $json->utf8(1)
-          ->pretty( ( $opt{'prettyjson'} ? 1 : 0 ) )
+        print $json->utf8(1)->pretty( ( $opt{'prettyjson'} ? 1 : 0 ) )
           ->encode($sanitized_res)
           unless ( $opt{'silent'} );
 
@@ -18417,8 +18460,7 @@ HTML
             open my $ofh, q(>), $opt{'outputfile'}
               or die
 "Unable to open $opt{'outputfile'} in write mode. please check permissions for this file or directory";
-            print $ofh $json->utf8(1)
-              ->pretty( ( $opt{'prettyjson'} ? 1 : 0 ) )
+            print $ofh $json->utf8(1)->pretty( ( $opt{'prettyjson'} ? 1 : 0 ) )
               ->encode($sanitized_res);
             close $ofh;
         }
@@ -18944,7 +18986,7 @@ __END__
 
 =head1 NAME
 
- MySQLTuner 2.9.4 - MySQL High Performance Tuning Advisor for MySQL, MariaDB, and Percona Server
+ MySQLTuner 2.9.5 - MySQL High Performance Tuning Advisor for MySQL, MariaDB, and Percona Server
 
 =head1 SYNOPSIS
 
@@ -19341,7 +19383,7 @@ Display the help message and options summary.
 
 =head1 VERSION
 
-Version 2.9.4
+Version 2.9.5
 
 =head1 PERLDOC
 

@@ -11,9 +11,18 @@ use strict;
 use warnings;
 use File::Spec;
 use Cwd qw(getcwd);
+use FindBin;
+use lib $FindBin::RealBin;
+use Getopt::Long;
+use ChangelogSort qw(%CATEGORY_PRIORITY parse_changelog_entry changelog_entry_cmp sync_changelog_file);
 
-my $PROJECT_ROOT = getcwd();
-my $errors       = 0;
+my $PROJECT_ROOT   = getcwd();
+my $errors         = 0;
+my $sync_changelog = 0;
+
+GetOptions(
+    'sync-changelog' => \$sync_changelog,
+) or die "Error in command line arguments\n";
 
 print "Running Changelog & Release Schema Quality Gate...\n";
 
@@ -27,21 +36,15 @@ $target_ver =~ s/^\s+|\s+$//g;
 
 print "Current Target Release: v$target_ver\n";
 
-# Priority weights for category ordering
-my %CATEGORY_PRIORITY = (
-    'chore'    => 1,
-    'feat'     => 2,
-    'fix'      => 3,
-    'test'     => 4,
-    'ci'       => 5,
-    'docs'     => 6,
-    'perf'     => 7,
-    'refactor' => 8,
-    'style'    => 9,
-);
+my $cl_file = File::Spec->catfile( $PROJECT_ROOT, 'Changelog' );
+if ($sync_changelog) {
+    my $changed = sync_changelog_file( $cl_file, $target_ver );
+    print $changed
+      ? "Synchronized Changelog ordering for v$target_ver.\n"
+      : "Changelog ordering already synchronized for v$target_ver.\n";
+}
 
 # 2. Audit Changelog Latest Block
-my $cl_file = File::Spec->catfile( $PROJECT_ROOT, 'Changelog' );
 open my $clfh, '<', $cl_file or die "Cannot open $cl_file: $!\n";
 my $in_current_block = 0;
 my @current_entries;
@@ -61,9 +64,14 @@ while ( my $line = <$clfh> ) {
     }
 
     if ($in_current_block) {
-        if ( $line =~ /^\s*-\s*([a-z]+)(?:\([^\)]+\))?!?:\s*(.+)$/ ) {
-            my ( $type, $desc ) = ( $1, $2 );
-            push @current_entries, { line => $cl_line_num, type => $type, desc => $desc, raw => $line };
+        if ( my $parsed = parse_changelog_entry($line) ) {
+            push @current_entries, {
+                line   => $cl_line_num,
+                type   => $parsed->{type},
+                desc   => $parsed->{desc},
+                raw    => $line,
+                parsed => $parsed,
+            };
         }
         elsif ( $line =~ /^\s*-\s*(.+)$/ ) {
             print STDERR "  [FAIL] Changelog:$cl_line_num -> Entry does not match Conventional Commit format: $line";
@@ -76,9 +84,11 @@ close $clfh;
 print "\nAudited " . scalar(@current_entries) . " entries in latest Changelog block (v$target_ver):\n";
 
 my $last_priority = 0;
+my $prev_parsed   = undef;
 foreach my $entry (@current_entries) {
-    my $type = $entry->{type};
-    my $prio = $CATEGORY_PRIORITY{$type} // 99;
+    my $type        = $entry->{type};
+    my $curr_parsed = $entry->{parsed};
+    my $prio        = $CATEGORY_PRIORITY{$type} // 99;
 
     unless ( exists $CATEGORY_PRIORITY{$type} ) {
         print STDERR "  [FAIL] Changelog:$entry->{line} -> Unknown Conventional Commit type '$type'\n";
@@ -89,7 +99,12 @@ foreach my $entry (@current_entries) {
         print STDERR "  [FAIL] Changelog:$entry->{line} -> Category ordering violation: type '$type' (priority $prio) appears after a lower priority entry (priority $last_priority)\n";
         $errors++;
     }
+    elsif ( $prio == $last_priority && defined $prev_parsed && changelog_entry_cmp( $prev_parsed, $curr_parsed ) > 0 ) {
+        print STDERR "  [FAIL] Changelog:$entry->{line} -> Intra-category (scope, description) ordering violation: '$curr_parsed->{raw}' appears after '$prev_parsed->{raw}'\n";
+        $errors++;
+    }
     $last_priority = $prio;
+    $prev_parsed   = $curr_parsed;
 
     # Check for issue reference
     unless ( $entry->{desc} =~ /\(#\d+\)/ ) {

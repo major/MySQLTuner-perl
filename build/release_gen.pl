@@ -14,6 +14,9 @@ use File::Spec;
 use Cwd qw(getcwd);
 use POSIX qw(strftime);
 use JSON::PP qw(decode_json);
+use FindBin;
+use lib $FindBin::RealBin;
+use ChangelogSort qw(sort_changelog_block sync_changelog_file);
 
 my $PROJECT_ROOT   = getcwd();
 my $CHANGELOG_PATH = File::Spec->catfile( $PROJECT_ROOT, 'Changelog' );
@@ -101,7 +104,7 @@ sub get_git_commits {
     }
 
     my $tag = "v$version";
-    my $prev_tag = `git describe --tags --abbrev=0 ${tag}^ 2>/dev/null`;
+    my $prev_tag = `git describe --tags --abbrev=0 refs/tags/${tag}^ 2>/dev/null`;
     $prev_tag =~ s/^\s+|\s+$//g if defined $prev_tag;
 
     if ( !$prev_tag ) {
@@ -110,13 +113,13 @@ sub get_git_commits {
     }
 
     if ($prev_tag) {
-        my $range = ( $prev_tag eq $tag ) ? "${prev_tag}^..${tag}" : "${prev_tag}..${tag}";
+        my $range = ( $prev_tag eq $tag ) ? "refs/tags/${prev_tag}^..refs/tags/${tag}" : "refs/tags/${prev_tag}..refs/tags/${tag}";
         my $commits = `git log $range --pretty=format:'- %s (%h)' 2>/dev/null`;
         $commits =~ s/^\s+|\s+$//g if defined $commits;
         return $commits if $commits;
 
         # Fallback to HEAD if tag not yet committed
-        $commits = `git log ${prev_tag}..HEAD --pretty=format:'- %s (%h)' 2>/dev/null`;
+        $commits = `git log refs/tags/${prev_tag}..HEAD --pretty=format:'- %s (%h)' 2>/dev/null`;
         $commits =~ s/^\s+|\s+$//g if defined $commits;
         return $commits if $commits;
     }
@@ -188,6 +191,7 @@ sub extract_diagnostic_names {
         next unless $msg =~ /[A-Za-z]{2,}.*\s+.*[A-Za-z]{2,}/;
         next if $msg =~ /^%[-0-9.]*[sdfx]/;
         next if $msg =~ /^\$\w+\s*$/;
+        next if $msg =~ /(?:sprintf\s*\(|#"Skip|them for now|\{\s*$|^\s*\$[A-Za-z_][A-Za-z0-9_\[\]\{\}'"]*\s*$)/;
         $diag{$cat}{$msg} = 1;
     }
     return \%diag;
@@ -205,7 +209,7 @@ sub analyze_tech_details {
         }
     }
     else {
-        $current_code = `git show ${tag}:mysqltuner.pl 2>/dev/null`;
+        $current_code = `git show refs/tags/${tag}:mysqltuner.pl 2>/dev/null`;
     }
 
     return undef unless $current_code;
@@ -214,7 +218,7 @@ sub analyze_tech_details {
     my $current_indicators;
     my $current_names;
 
-    # Consume mysqltuner.pl --list-indicators for the current version
+    # Consume mysqltuner.pl --list-indicators for the current version (including clean_label)
     if ( $version eq get_current_version() && !$ENV{'GEN_HISTORICAL'} && -e $MYSQLTUNER_PL ) {
         my $cmd = "$^X \"$MYSQLTUNER_PL\" --list-indicators 2>/dev/null";
         my $json_out = `$cmd`;
@@ -223,23 +227,38 @@ sub analyze_tech_details {
             if ( $data && ref $data eq 'HASH' ) {
                 $current_opts       = $data->{cli_options};
                 $current_indicators = $data->{summary};
+                if ( $data->{indicators} && ref $data->{indicators} eq 'ARRAY' ) {
+                    my $has_clean = 0;
+                    my %clean_names = ( good => {}, bad => {}, info => {} );
+                    for my $ind ( @{ $data->{indicators} } ) {
+                        next unless ref $ind eq 'HASH';
+                        if ( exists $ind->{clean_label} ) {
+                            $has_clean = 1;
+                            my $t   = $ind->{type} // '';
+                            my $lbl = $ind->{clean_label} // '';
+                            if ( length($lbl) > 0 && exists $clean_names{$t} ) {
+                                $clean_names{$t}{$lbl} = 1;
+                            }
+                        }
+                    }
+                    $current_names = \%clean_names if $has_clean;
+                }
             }
         }
     }
 
-    # Normalize diagnostic label extraction identically for current vs previous tag
     $current_opts       //= get_cli_options($current_code);
     $current_indicators //= analyze_indicators($current_code);
-    $current_names        = extract_diagnostic_names($current_code);
+    $current_names      //= extract_diagnostic_names($current_code);
 
-    my $prev_tag = `git describe --tags --abbrev=0 ${tag}^ 2>/dev/null`;
+    my $prev_tag = `git describe --tags --abbrev=0 refs/tags/${tag}^ 2>/dev/null`;
     $prev_tag =~ s/^\s+|\s+$//g if defined $prev_tag;
     if ( !$prev_tag ) {
         $prev_tag = `git describe --tags --abbrev=0 2>/dev/null`;
         $prev_tag =~ s/^\s+|\s+$//g if defined $prev_tag;
     }
 
-    my $old_code       = $prev_tag ? `git show ${prev_tag}:mysqltuner.pl 2>/dev/null` : '';
+    my $old_code       = $prev_tag ? `git show refs/tags/${prev_tag}:mysqltuner.pl 2>/dev/null` : '';
     my $old_opts       = $old_code ? get_cli_options($old_code) : {};
     my $old_indicators = $old_code ? analyze_indicators($old_code) : { good => 0, bad => 0, info => 0, total => 0 };
     my $old_names      = $old_code ? extract_diagnostic_names($old_code) : { good => {}, bad => {}, info => {} };
@@ -260,43 +279,15 @@ sub analyze_tech_details {
         removed_opts     => \@removed_opts,
         indicators       => $current_indicators,
         indicator_deltas => \%deltas,
-        new_diagnostics  => \%new_diag
+        new_diagnostics  => \%new_diag,
+        prev_tag         => $prev_tag,
+        has_prev_tag     => ( $old_code ? 1 : 0 ),
     };
 }
 
 sub sort_changelog_lines {
     my ($changelog_text) = @_;
-    my @lines = grep { /\S/ } map { s/^\s+|\s+$//g; $_ } split /\n/, $changelog_text;
-    return "" unless @lines;
-
-    my $header    = "";
-    my $start_idx = 0;
-    if ( $lines[0] =~ /^\d+\.\d+\.\d+\s+\d{4}-\d{2}-\d{2}/ ) {
-        $header    = $lines[0] . "\n\n";
-        $start_idx = 1;
-    }
-
-    my @categories = ( 'chore', 'feat', 'fix', 'test', 'ci', 'docs', 'perf', 'refactor', 'style' );
-    my %categorized = map { $_ => [] } @categories;
-    my @others;
-
-    for ( my $i = $start_idx ; $i < @lines ; $i++ ) {
-        my $line = $lines[$i];
-        if ( $line =~ /^- (\w+)(?:\([^)]+\))?!?:/ && exists $categorized{$1} ) {
-            push @{ $categorized{$1} }, $line;
-        }
-        else {
-            push @others, $line;
-        }
-    }
-
-    my @sorted_body;
-    for my $cat (@categories) {
-        push @sorted_body, @{ $categorized{$cat} };
-    }
-    push @sorted_body, @others;
-
-    return $header . join( "\n", @sorted_body );
+    return sort_changelog_block($changelog_text);
 }
 
 sub parse_git_commits {
@@ -341,8 +332,8 @@ sub parse_git_commits {
     return ( \%grouped, \@others, \@breaking );
 }
 
-sub generate_version_note {
-    my ( $version, $block, $custom_range, $custom_output ) = @_;
+sub render_version_note {
+    my ( $version, $block, $custom_range ) = @_;
     my $date      = $block->{date};
     my $changelog = sort_changelog_lines( $block->{summary} );
     my $commits   = get_git_commits( $version, $custom_range );
@@ -357,35 +348,26 @@ sub generate_version_note {
     push @summary_lines, @$other_commits;
     my $commits_summary = @summary_lines ? join( "\n", @summary_lines ) : "No commits recorded.";
 
-    my $filename;
-    if ($custom_output) {
-        $filename = $custom_output;
-    }
-    else {
-        mkdir $RELEASES_DIR unless -d $RELEASES_DIR;
-        $filename = File::Spec->catfile( $RELEASES_DIR, "v$version.md" );
-    }
-
-    open my $fh, '>', $filename or die "Cannot open $filename for writing: $!";
-    print $fh "# Release Notes - v$version\n\n";
-    print $fh "**Date**: $date\n\n";
-    print $fh "## 📝 Executive Summary\n\n";
+    my $out = '';
+    $out .= "# Release Notes - v$version\n\n";
+    $out .= "**Date**: $date\n\n";
+    $out .= "## 📝 Executive Summary\n\n";
 
     my $cleaned_changelog = $changelog;
     $cleaned_changelog =~ s/^\d+\.\d+\.\d+\s+\d{4}-\d{2}-\d{2}\s*//;
     $cleaned_changelog =~ s/^\s+|\s+$//g;
 
     if ($cleaned_changelog) {
-        print $fh "```text\n$changelog\n```\n\n";
+        $out .= "```text\n$changelog\n```\n\n";
     }
     else {
-        print $fh "```text\n$version $date\n\n$commits_summary\n```\n\n";
+        $out .= "```text\n$version $date\n\n$commits_summary\n```\n\n";
     }
 
     if ($tech_data) {
-        print $fh "## 📈 Diagnostic Growth Indicators\n\n";
-        print $fh "| Metric | Current | Progress | Status |\n";
-        print $fh "| :--- | :--- | :--- | :--- |\n";
+        $out .= "## 📈 Diagnostic Growth Indicators\n\n";
+        $out .= "| Metric | Current | Progress | Status |\n";
+        $out .= "| :--- | :--- | :--- | :--- |\n";
 
         my @metrics = (
             [ 'total', 'Total Indicators' ],
@@ -401,13 +383,13 @@ sub generate_version_note {
             my $delta     = $tech_data->{indicator_deltas}{$key} || 0;
             my $delta_str = $delta > 0 ? "+$delta" : "$delta";
             my $status    = $delta > 0 ? "🚀" : "🛡️";
-            print $fh "| $label | $curr | $delta_str | $status |\n";
+            $out .= "| $label | $curr | $delta_str | $status |\n";
         }
-        print $fh "\n";
+        $out .= "\n";
 
         my $has_new = grep { @{ $tech_data->{new_diagnostics}{$_} } > 0 } ( 'bad', 'good', 'info' );
         if ($has_new) {
-            print $fh "## 🧪 New Diagnostic Capabilities\n\n";
+            $out .= "## 🧪 New Diagnostic Capabilities\n\n";
             my @diag_cats = (
                 [ 'bad',  'Risk Detections',   '🛑' ],
                 [ 'good', 'Efficiency Metrics', '✅' ],
@@ -416,59 +398,179 @@ sub generate_version_note {
             for my $dc (@diag_cats) {
                 my ( $cat, $label, $icon ) = @$dc;
                 if ( @{ $tech_data->{new_diagnostics}{$cat} } ) {
-                    print $fh "### $icon New $label\n";
+                    $out .= "### $icon New $label\n";
                     for my $item ( @{ $tech_data->{new_diagnostics}{$cat} } ) {
-                        print $fh "- `$item`\n";
+                        $out .= "- `$item`\n";
                     }
-                    print $fh "\n";
+                    $out .= "\n";
                 }
             }
         }
     }
 
-    print $fh "## 🛠️ Internal Commit History\n\n";
-    print $fh "$commits\n\n";
+    $out .= "## 🛠️ Internal Commit History\n\n";
+    $out .= "$commits\n\n";
 
-    print $fh "## ⚙️ Technical Evolutions\n\n";
+    $out .= "## ⚙️ Technical Evolutions\n\n";
     if (@$breaking_commits) {
-        print $fh "### 🚨 BREAKING CHANGES\n";
+        $out .= "### 🚨 BREAKING CHANGES\n";
         for my $item (@$breaking_commits) {
-            print $fh "$item\n";
+            $out .= "$item\n";
         }
-        print $fh "\n";
+        $out .= "\n";
     }
 
     if ($tech_data) {
         if ( @{ $tech_data->{added_opts} } ) {
-            print $fh "### ➕ CLI Options Added\n";
+            $out .= "### ➕ CLI Options Added\n";
             for my $opt ( @{ $tech_data->{added_opts} } ) {
-                print $fh "- `--$opt`\n";
+                $out .= "- `--$opt`\n";
             }
-            print $fh "\n";
+            $out .= "\n";
         }
         if ( @{ $tech_data->{removed_opts} } ) {
-            print $fh "### ➖ CLI Options Deprecated\n";
+            $out .= "### ➖ CLI Options Deprecated\n";
             for my $opt ( @{ $tech_data->{removed_opts} } ) {
-                print $fh "- `--$opt`\n";
+                $out .= "- `--$opt`\n";
             }
-            print $fh "\n";
+            $out .= "\n";
         }
-        my $has_new_diag = grep { @{ $tech_data->{new_diagnostics}{$_} } > 0 } ( 'bad', 'good', 'info' );
         if ( !@{ $tech_data->{added_opts} } && !@{ $tech_data->{removed_opts} } && !@$breaking_commits ) {
-            print $fh "*Internal logic hardening (no interface or CLI option changes).*\n\n";
+            $out .= "*Internal logic hardening (no interface or CLI option changes).*\n\n";
         }
     }
     elsif ( !@$breaking_commits ) {
-        print $fh "*Internal logic hardening (no interface or CLI option changes).*\n\n";
+        $out .= "*Internal logic hardening (no interface or CLI option changes).*\n\n";
     }
 
-    print $fh "## ✅ Laboratory Verification Results\n\n";
-    print $fh "- [x] Automated TDD suite passed.\n";
-    print $fh "- [x] Multi-DB version laboratory execution validated.\n";
-    print $fh "- [x] Performance indicator delta analysis completed.\n";
+    $out .= "## ✅ Laboratory Verification Results\n\n";
+    $out .= "- [x] Automated TDD suite passed.\n";
+    $out .= "- [x] Multi-DB version laboratory execution validated.\n";
+    $out .= "- [x] Performance indicator delta analysis completed.\n";
 
+    return ( $out, $tech_data, $changelog );
+}
+
+sub generate_version_note {
+    my ( $version, $block, $custom_range, $custom_output ) = @_;
+    my ($content) = render_version_note( $version, $block, $custom_range );
+
+    my $filename;
+    if ($custom_output) {
+        $filename = $custom_output;
+    }
+    else {
+        mkdir $RELEASES_DIR unless -d $RELEASES_DIR;
+        $filename = File::Spec->catfile( $RELEASES_DIR, "v$version.md" );
+    }
+
+    open my $fh, '>', $filename or die "Cannot open $filename for writing: $!";
+    print $fh $content;
     close $fh;
     print "Generated: $filename\n";
+}
+
+sub _normalize_release_note_for_check {
+    my ($txt) = @_;
+    $txt //= '';
+    $txt =~ s/\r\n/\n/g;
+    $txt =~ s/(^## 🛠️ Internal Commit History\s*\n).*?(?=^## ⚙️ Technical Evolutions\b)/$1<COMMIT_HISTORY>\n\n/ms;
+    return $txt;
+}
+
+sub check_version_note {
+    my ( $version, $block, $custom_range, $custom_output ) = @_;
+
+    my $sorted_summary = sort_changelog_lines( $block->{summary} );
+    if ( $block->{summary} ne $sorted_summary ) {
+        print STDERR "[FAIL] Changelog block for v$version is not sorted according to (priority, scope, description). Run: perl build/release_gen.pl --sync-changelog\n";
+        return 1;
+    }
+
+    my $target_file = $custom_output
+      ? $custom_output
+      : File::Spec->catfile( $RELEASES_DIR, "v$version.md" );
+
+    unless ( -f $target_file && -s $target_file > 0 ) {
+        print STDERR "[FAIL] Missing or empty release notes file: $target_file\n";
+        return 1;
+    }
+
+    open my $fh, '<', $target_file or die "Cannot open $target_file for reading: $!\n";
+    my $actual_md = do { local $/; <$fh> };
+    close $fh;
+
+    unless ( $actual_md =~ /^## 🛠️ Internal Commit History\b/m ) {
+        print STDERR "[FAIL] $target_file missing '## 🛠️ Internal Commit History' section.\n";
+        return 1;
+    }
+
+    my ( $expected_md, $tech_data ) = render_version_note( $version, $block, $custom_range );
+
+    if ( $tech_data && $tech_data->{has_prev_tag} ) {
+        my $norm_actual   = _normalize_release_note_for_check($actual_md);
+        my $norm_expected = _normalize_release_note_for_check($expected_md);
+        if ( $norm_actual ne $norm_expected ) {
+            my @act_lines = split /\n/, $norm_actual, -1;
+            my @exp_lines = split /\n/, $norm_expected, -1;
+            my $max = @act_lines > @exp_lines ? scalar(@act_lines) : scalar(@exp_lines);
+            my $diff_idx = 0;
+            for my $i ( 0 .. $max - 1 ) {
+                if ( ( $act_lines[$i] // '<EOF>' ) ne ( $exp_lines[$i] // '<EOF>' ) ) {
+                    $diff_idx = $i;
+                    last;
+                }
+            }
+            print STDERR "[FAIL] Release notes drift detected in $target_file at line " . ( $diff_idx + 1 ) . ":\n";
+            print STDERR "  actual  : " . ( $act_lines[$diff_idx] // '<EOF>' ) . "\n";
+            print STDERR "  expected: " . ( $exp_lines[$diff_idx] // '<EOF>' ) . "\n";
+            print STDERR "Run: perl build/release_gen.pl\n";
+            return 1;
+        }
+    }
+    else {
+        if ( $actual_md !~ /^# Release Notes - v\Q$version\E\s*$/m ) {
+            print STDERR "[FAIL] $target_file missing '# Release Notes - v$version' heading.\n";
+            return 1;
+        }
+        my $date = $block->{date};
+        if ( $actual_md !~ /^\*\*Date\*\*:\s*\Q$date\E\s*$/m ) {
+            print STDERR "[FAIL] $target_file date does not match Changelog ($date).\n";
+            return 1;
+        }
+        if ( $actual_md =~ /^##\s*[^\n]*Executive Summary\s*\n+```[^\n]*\n(.*?)\n```/ms ) {
+            my $actual_exec = $1;
+            $actual_exec =~ s/\r\n/\n/g;
+            if ( $actual_exec ne $sorted_summary ) {
+                print STDERR "[FAIL] $target_file Executive Summary drifted from sorted Changelog.\n";
+                return 1;
+            }
+        }
+        else {
+            print STDERR "[FAIL] $target_file missing fenced Executive Summary block.\n";
+            return 1;
+        }
+        if ($tech_data) {
+            my @metrics = (
+                [ 'total', 'Total Indicators' ],
+                [ 'good',  'Efficiency Checks' ],
+                [ 'bad',   'Risk Detections' ],
+                [ 'info',  'Information Points' ],
+            );
+            push @metrics, [ 'rec', 'Recommendations' ] if exists $tech_data->{indicators}{rec};
+            for my $m (@metrics) {
+                my ( $key, $label ) = @$m;
+                my $curr = $tech_data->{indicators}{$key} || 0;
+                if ( $actual_md !~ /^\|\s*\Q$label\E\s*\|\s*\Q$curr\E\s*\|/m ) {
+                    print STDERR "[FAIL] $target_file metric '$label' drifted from current indicator count ($curr).\n";
+                    return 1;
+                }
+            }
+        }
+    }
+
+    print "[OK] Release notes for v$version are synchronized ($target_file).\n";
+    return 0;
 }
 
 sub version_cmp {
@@ -486,16 +588,37 @@ sub version_cmp {
 my $since_ver;
 my $custom_range;
 my $output_file;
+my $check_mode     = 0;
+my $sync_changelog = 0;
 
 GetOptions(
-    'since=s'  => \$since_ver,
-    'range=s'  => \$custom_range,
-    'output=s' => \$output_file,
+    'since=s'        => \$since_ver,
+    'range=s'        => \$custom_range,
+    'output=s'       => \$output_file,
+    'check'          => \$check_mode,
+    'sync-changelog' => \$sync_changelog,
 ) or die "Error in command line arguments\n";
+
+if ($sync_changelog) {
+    my $target_v = get_current_version();
+    my $changed  = sync_changelog_file( $CHANGELOG_PATH, $target_v );
+    print $changed
+      ? "Synchronized Changelog ordering for v$target_v.\n"
+      : "Changelog ordering already synchronized for v$target_v.\n";
+    exit 0 unless $check_mode || $since_ver || $output_file;
+}
 
 my $blocks = get_changelog_blocks();
 
-if ($since_ver) {
+if ($check_mode) {
+    my $version = get_current_version();
+    unless ( exists $blocks->{$version} ) {
+        print STDERR "Error: Version $version not found in Changelog.\n";
+        exit 1;
+    }
+    exit check_version_note( $version, $blocks->{$version}, $custom_range, $output_file );
+}
+elsif ($since_ver) {
     $ENV{'GEN_HISTORICAL'} = '1';
     my @sorted_versions = sort { version_cmp( $a, $b ) } keys %$blocks;
     for my $v (@sorted_versions) {
@@ -511,5 +634,6 @@ else {
     }
     else {
         print STDERR "Error: Version $version not found in Changelog.\n";
+        exit 1;
     }
 }

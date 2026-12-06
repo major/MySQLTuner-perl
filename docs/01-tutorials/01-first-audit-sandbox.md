@@ -89,7 +89,7 @@ perl mysqltuner.pl \
 Expected output (abbreviated):
 
 ```text
- >>  MySQLTuner 2.9.4
+ >>  MySQLTuner 2.9.5
          * Jean-Marie Renouard <jmrenouard@gmail.com>
          * Major Hayden <major@mhtx.net>
  >>  Bug reports, feature requests, and downloads at http://mysqltuner.pl/

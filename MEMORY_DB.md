@@ -1,6 +1,6 @@
 # MySQLTuner-perl Version Memory
 
-## Current Version: 2.9.4
+## Current Version: 2.9.5
 
 ## Project Evolution & Systemic Findings
 
@@ -18,6 +18,7 @@ Migrated several external commands to native Core Perl to reduce fork overhead a
 - `uptime` -> `/proc/uptime` parsing or `$^T` calculation
 
 ### Recent Audits
+- **v2.9.5**: Release tooling initialization (`v2.9.5` branch, `ChangelogSort`, `--list-indicators` `clean_label`, `release_gen.pl --check` CI gate, Docker Publish workflow guard & OCI labels, `README.vi.md` 809-line parity, hermetic zero-swap & gitless simulation), CentOS 7 Perl 5.16.3 `map` syntax fix, hermetic unit test fixes, and MariaDB diagnostics improvements.
 - **v2.9.4**:
   - Remediated Ponytail audit issues 1-17 across SQL mutation removal, shell escaping, process memory, buffer pool calculations, and Windows swap metrics.
   - Hardened hermetic test execution in minimal chroot/sbuild environments without source tree mutation (#1010).

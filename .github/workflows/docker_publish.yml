@@ -10,11 +10,25 @@ on:
 
 jobs:
   build-and-push:
+    if: github.repository == 'jmrenouard/MySQLTuner-perl'
     runs-on: ubuntu-latest
 
     steps:
       - name: Checkout repository
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+
+      - name: Check Docker Hub credentials
+        id: check_secrets
+        env:
+          DOCKERHUB_USER: ${{ secrets.DOCKERHUB_USERNAME || secrets.DOCKER_USER_LOGIN }}
+          DOCKERHUB_PASS: ${{ secrets.DOCKERHUB_TOKEN || secrets.DOCKER_USER_PASSWORD }}
+        run: |
+          if [ -n "$DOCKERHUB_USER" ] && [ -n "$DOCKERHUB_PASS" ]; then
+            echo "has_secrets=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "has_secrets=false" >> "$GITHUB_OUTPUT"
+            echo "::notice::Docker Hub secrets are not configured; building image without pushing or syncing Docker Hub overview."
+          fi
 
       - name: Set up QEMU
         uses: docker/setup-qemu-action@99012661954931238ded8c8b007157a8430204e1 # v4
@@ -23,16 +37,18 @@ jobs:
         uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4
 
       - name: Log in to Docker Hub
+        if: steps.check_secrets.outputs.has_secrets == 'true'
         uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4
         with:
           username: ${{ secrets.DOCKERHUB_USERNAME || secrets.DOCKER_USER_LOGIN }}
           password: ${{ secrets.DOCKERHUB_TOKEN || secrets.DOCKER_USER_PASSWORD }}
 
-      - name: Extract version and resolve image tags
+      - name: Extract version, tags, and OCI labels
         id: resolve_tags
         env:
           EVENT_NAME: ${{ github.event_name }}
           IS_PRERELEASE: ${{ github.event.release.prerelease }}
+          GIT_SHA: ${{ github.sha }}
         run: |
           VERSION=$(grep '\- Version ' mysqltuner.pl | awk '{ print $NF}')
           IMAGE="jmrenouard/mysqltuner"
@@ -40,13 +56,62 @@ jobs:
           if [ "$EVENT_NAME" = "release" ] && [ "$IS_PRERELEASE" != "true" ]; then
             TAGS="${IMAGE}:latest,${TAGS}"
           fi
+          CREATED_AT=$(date -u +%Y-%m-%dT%H:%M:%SZ)
           echo "tags=${TAGS}" >> "$GITHUB_OUTPUT"
           echo "version=${VERSION}" >> "$GITHUB_OUTPUT"
+          {
+            echo "labels<<EOF"
+            echo "org.opencontainers.image.title=MySQLTuner"
+            echo "org.opencontainers.image.description=High-performance MySQL, MariaDB, and Percona Server tuning and diagnostic advisor"
+            echo "org.opencontainers.image.version=${VERSION}"
+            echo "org.opencontainers.image.revision=${GIT_SHA}"
+            echo "org.opencontainers.image.created=${CREATED_AT}"
+            echo "org.opencontainers.image.url=https://github.com/major/MySQLTuner-perl"
+            echo "org.opencontainers.image.source=https://github.com/jmrenouard/MySQLTuner-perl"
+            echo "org.opencontainers.image.licenses=GPL-3.0-or-later"
+            echo "EOF"
+          } >> "$GITHUB_OUTPUT"
 
       - name: Build and push Docker image
         uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7
         with:
           context: .
           platforms: linux/amd64,linux/arm64
-          push: true
+          push: ${{ steps.check_secrets.outputs.has_secrets == 'true' }}
           tags: ${{ steps.resolve_tags.outputs.tags }}
+          labels: ${{ steps.resolve_tags.outputs.labels }}
+
+      - name: Prepare Docker Hub overview
+        if: steps.check_secrets.outputs.has_secrets == 'true' && (github.event_name != 'release' || github.event.release.prerelease != true)
+        run: |
+          python3 - << 'PY'
+          import os
+          from pathlib import Path
+
+          readme = Path("README.md").read_text(encoding="utf-8")
+          marker = "\nFAQ\n--\n"
+          footer = "\n\n---\nFull FAQ, Vagrant notes, and contributing documentation: https://github.com/jmrenouard/MySQLTuner-perl/blob/master/README.md\n"
+          limit = 24000
+
+          if len(readme.encode("utf-8")) <= limit:
+              overview = readme
+          else:
+              body = readme.split(marker, 1)[0].rstrip() if marker in readme else readme.rstrip()
+              while len((body + footer).encode("utf-8")) > limit and "\n" in body:
+                  body = body.rsplit("\n", 1)[0].rstrip()
+              overview = (body + footer) if len((body + footer).encode("utf-8")) <= limit else footer.lstrip()
+
+          out_path = Path(os.environ["RUNNER_TEMP"]) / "dockerhub_overview.md"
+          out_path.write_text(overview, encoding="utf-8")
+          PY
+
+      - name: Sync Docker Hub README/overview
+        if: steps.check_secrets.outputs.has_secrets == 'true' && (github.event_name != 'release' || github.event.release.prerelease != true)
+        uses: peter-evans/dockerhub-description@1b9a80c056b620d92cedb9d9b5a223409c68ddfa # v5
+        with:
+          username: ${{ secrets.DOCKERHUB_USERNAME || secrets.DOCKER_USER_LOGIN }}
+          password: ${{ secrets.DOCKERHUB_TOKEN || secrets.DOCKER_USER_PASSWORD }}
+          repository: jmrenouard/mysqltuner
+          short-description: High-performance MySQL, MariaDB, and Percona Server tuning and diagnostic advisor
+          readme-filepath: ${{ runner.temp }}/dockerhub_overview.md
+          enable-url-completion: true

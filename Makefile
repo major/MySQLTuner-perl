@@ -3,7 +3,7 @@ UPDATE_SUB_VERSION=$(shell echo $(VERSION) | awk -F. '{ print $$1"."$$2"."$$3+1 
 UPDATE_MINOR_VERSION=$(shell echo $(VERSION) | awk -F. '{ print $$1"."$$2+1".0" }')
 UPDATE_MAJOR_VERSION=$(shell echo $(VERSION) | awk -F. '{ print $$1+1".0.0" }')
 
-.PHONY: all help generate_usage generate_release_notes generate_cve generate_features tidy check-tidy installdep_debian increment_sub_version increment_minor_version increment_major_version push pull vendor_setup test test-all test-container test-it unit-tests unit-tests-debug clean clean_examples validate_release docker_build docker_slim docker_push test-triage issue-triage issue-triage-offline issue-triage-major issue-triage-major-offline sync-major-issues sync_versions check_versions sync_translations check_translations docs-install docs-check docs-build docs-serve
+.PHONY: all help generate_usage generate_release_notes check_release_notes sync_changelog generate_cve generate_features tidy check-tidy installdep_debian increment_sub_version increment_minor_version increment_major_version push pull vendor_setup test test-all test-container test-it unit-tests unit-tests-debug clean clean_examples validate_release docker_build docker_slim docker_push test-triage issue-triage issue-triage-offline issue-triage-major issue-triage-major-offline sync-major-issues sync_versions check_versions sync_translations check_translations docs-install docs-check docs-build docs-serve
 
 all: generate_cve generate_features generate_usage tidy increment_sub_version 
 
@@ -12,6 +12,8 @@ help:
 	@echo "  help:              Show this help"
 	@echo "  generate_usage:    Generate USAGE.md"
 	@echo "  generate_release_notes: Regenerate releases/v[VERSION].md notes file"
+	@echo "  check_release_notes: Validate Changelog ordering and release notes drift"
+	@echo "  sync_changelog:    Sort current Changelog block by (priority, scope, description)"
 	@echo "  generate_cve:      Generate vulnerabilities.csv"
 	@echo "  generate_features: Generate FEATURES.md"
 	@echo "  tidy:              Tidy mysqltuner.pl"
@@ -135,6 +137,13 @@ generate_release_notes:
 	git add ./releases/
 	git commit -m "docs: regenerate release notes" || echo "No changes to commit"
 	@echo "[$$(date '+%Y-%m-%d %H:%M:%S')] [MAKE] Finished generate_release_notes." >> execution.log
+
+sync_changelog:
+	perl ./build/release_gen.pl --sync-changelog
+
+check_release_notes:
+	perl ./build/check_changelog_gate.pl
+	perl ./build/release_gen.pl --check
 
 
 increment_sub_version:

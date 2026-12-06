@@ -2,7 +2,7 @@
 # ===========================================================================
 # Test:        tests/readme_translations_sync.t
 # Description: Unit and Invariant Test Suite for Multilingual README files
-#              (English, French, Italian, Russian).
+#              (English, French, Italian, Russian, Vietnamese).
 # Author:      Jean-Marie Renouard / Antigravity
 # Project:     MySQLTuner-perl
 # ===========================================================================
@@ -23,6 +23,7 @@ my @README_FILES = (
     { file => 'README.fr.md', lang => 'fr', name => 'French' },
     { file => 'README.it.md', lang => 'it', name => 'Italian' },
     { file => 'README.ru.md', lang => 'ru', name => 'Russian' },
+    { file => 'README.vi.md', lang => 'vi', name => 'Vietnamese' },
 );
 
 my @EXPECTED_SKILLS = qw(
@@ -69,9 +70,9 @@ sub get_target_version {
 }
 
 # ---------------------------------------------------------------------------
-# Subtest 1: Version badges match CURRENT_VERSION.txt across all 4 files
+# Subtest 1: Version badges match CURRENT_VERSION.txt across all 5 files
 # ---------------------------------------------------------------------------
-subtest 'Subtest 1: Version badges match CURRENT_VERSION.txt across all 4 files' => sub {
+subtest 'Subtest 1: Version badges match CURRENT_VERSION.txt across all 5 files' => sub {
     my $target_ver = get_target_version();
     ok($target_ver, "Target version found: $target_ver");
 
@@ -87,9 +88,9 @@ subtest 'Subtest 1: Version badges match CURRENT_VERSION.txt across all 4 files'
 };
 
 # ---------------------------------------------------------------------------
-# Subtest 2: Skills catalog lists all 9 .agent/skills/ slugs across all 4 files
+# Subtest 2: Skills catalog lists all 9 .agent/skills/ slugs across all 5 files
 # ---------------------------------------------------------------------------
-subtest 'Subtest 2: Skills catalog lists all 9 .agent/skills/ slugs across all 4 files' => sub {
+subtest 'Subtest 2: Skills catalog lists all 9 .agent/skills/ slugs across all 5 files' => sub {
     my $skills_dir = File::Spec->catdir($PROJECT_ROOT, '.agent', 'skills');
     opendir my $dh, $skills_dir or die "Cannot opendir $skills_dir: $!\n";
     my @disk_skills = sort grep { !/^\./ && -d File::Spec->catdir($skills_dir, $_) } readdir($dh);
@@ -115,9 +116,9 @@ subtest 'Subtest 2: Skills catalog lists all 9 .agent/skills/ slugs across all 4
 };
 
 # ---------------------------------------------------------------------------
-# Subtest 3: Prerequisites (Perl 5.6 and perldoc link) present in all 4 files
+# Subtest 3: Prerequisites (Perl 5.6 and perldoc link) present in all 5 files
 # ---------------------------------------------------------------------------
-subtest 'Subtest 3: Prerequisites (Perl 5.6 and perldoc link) present in all 4 files' => sub {
+subtest 'Subtest 3: Prerequisites (Perl 5.6 and perldoc link) present in all 5 files' => sub {
     my $perldoc_re = qr{\[perl-doc\]\(https://metacpan\.org/release/DAPM/perl-5\.14\.4/view/pod/perldoc\.pod\)};
 
     for my $item (@README_FILES) {
@@ -130,9 +131,9 @@ subtest 'Subtest 3: Prerequisites (Perl 5.6 and perldoc link) present in all 4 f
 };
 
 # ---------------------------------------------------------------------------
-# Subtest 4: Privileges SQL blocks (3 GRANT statements) match verbatim across all 4 files
+# Subtest 4: Privileges SQL blocks (3 GRANT statements) match verbatim across all 5 files
 # ---------------------------------------------------------------------------
-subtest 'Subtest 4: Privileges SQL blocks (3 GRANT statements) match verbatim across all 4 files' => sub {
+subtest 'Subtest 4: Privileges SQL blocks (3 GRANT statements) match verbatim across all 5 files' => sub {
     for my $item (@README_FILES) {
         my $f = $item->{file};
         my $content = read_file_content($f);
@@ -145,9 +146,9 @@ subtest 'Subtest 4: Privileges SQL blocks (3 GRANT statements) match verbatim ac
 };
 
 # ---------------------------------------------------------------------------
-# Subtest 5: Download & Installation code blocks match verbatim across all 4 files
+# Subtest 5: Download & Installation code blocks match verbatim across all 5 files
 # ---------------------------------------------------------------------------
-subtest 'Subtest 5: Download & Installation code blocks match verbatim across all 4 files' => sub {
+subtest 'Subtest 5: Download & Installation code blocks match verbatim across all 5 files' => sub {
     for my $item (@README_FILES) {
         my $f = $item->{file};
         my $content = read_file_content($f);
@@ -160,12 +161,12 @@ subtest 'Subtest 5: Download & Installation code blocks match verbatim across al
 };
 
 # ---------------------------------------------------------------------------
-# Subtest 6: Specific usage examples count matches across all 4 files
+# Subtest 6: Specific usage examples count matches across all 5 files
 # ---------------------------------------------------------------------------
-subtest 'Subtest 6: Specific usage examples count matches across all 4 files' => sub {
+subtest 'Subtest 6: Specific usage examples count matches across all 5 files' => sub {
     my $en_content = read_file_content('README.md');
     my $en_count = 0;
-    while ($en_content =~ /^\*\*(?:Usage|Utilisation|Utilizzo|Использование)\s*:\*\*/mg) {
+    while ($en_content =~ /^\*\*(?:Usage|Utilisation|Utilizzo|Использование|Cách dùng)\s*:\*\*/mg) {
         $en_count++;
     }
 
@@ -177,7 +178,7 @@ subtest 'Subtest 6: Specific usage examples count matches across all 4 files' =>
         my $content = read_file_content($f);
 
         my $count = 0;
-        while ($content =~ /^\*\*(?:Usage|Utilisation|Utilizzo|Использование)\s*:\*\*/mg) {
+        while ($content =~ /^\*\*(?:Usage|Utilisation|Utilizzo|Использование|Cách dùng)\s*:\*\*/mg) {
             $count++;
         }
         is($count, $en_count, "$f usage block count ($count) matches English ($en_count)");
@@ -185,9 +186,9 @@ subtest 'Subtest 6: Specific usage examples count matches across all 4 files' =>
 };
 
 # ---------------------------------------------------------------------------
-# Subtest 7: FAQ question count (17 questions) and sequence match across all 4 files
+# Subtest 7: FAQ question count (17 questions) and sequence match across all 5 files
 # ---------------------------------------------------------------------------
-subtest 'Subtest 7: FAQ question count (17 questions) and sequence match across all 4 files' => sub {
+subtest 'Subtest 7: FAQ question count (17 questions) and sequence match across all 5 files' => sub {
     my %faq_counts;
 
     for my $item (@README_FILES) {
@@ -195,9 +196,9 @@ subtest 'Subtest 7: FAQ question count (17 questions) and sequence match across 
         my $content = read_file_content($f);
 
         my @questions;
-        if ($content =~ /(?:FAQ|Часто задаваемые вопросы)\s*--\s*\n(.*?)(?=MySQLTuner\s+(?:and|et|e|и)\s+Vagrant)/si) {
+        if ($content =~ /(?:FAQ|Часто задаваемые вопросы)\s*--\s*\n(.*?)(?=MySQLTuner\s+(?:and|et|e|и|và)\s+Vagrant)/si) {
             my $faq_part = $1;
-            while ($faq_part =~ /\*\*(?:Question|Domanda|Вопрос)\s*:\s*([^\n?*]+)\??\*\*/gi) {
+            while ($faq_part =~ /\*\*(?:Question|Domanda|Вопрос|Câu hỏi)\s*:\s*([^\n?*]+)\??\*\*/gi) {
                 my $q = $1;
                 $q =~ s/^\s+|\s+$//g;
                 push @questions, $q;
@@ -206,6 +207,22 @@ subtest 'Subtest 7: FAQ question count (17 questions) and sequence match across 
 
         $faq_counts{$f} = scalar @questions;
         is(scalar @questions, 17, "$f has exactly 17 FAQ questions in FAQ section");
+    }
+};
+
+# ---------------------------------------------------------------------------
+# Subtest 8: Line count structural parity matches README.md across all 5 files
+# ---------------------------------------------------------------------------
+subtest 'Subtest 8: Line count parity matches README.md across all 5 files' => sub {
+    my $en_content = read_file_content('README.md');
+    my $en_lines = scalar split(/\r?\n/, $en_content);
+
+    for my $item (@README_FILES) {
+        next if $item->{file} eq 'README.md';
+        my $f = $item->{file};
+        my $content = read_file_content($f);
+        my $lines = scalar split(/\r?\n/, $content);
+        is($lines, $en_lines, "$f line count ($lines) matches README.md ($en_lines)");
     }
 };
 

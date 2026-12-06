@@ -7,9 +7,12 @@
 # ===========================================================================
 use strict;
 use warnings;
+use File::Temp qw(tempdir);
+use File::Spec;
 
-my $quiet = 1;
-my $debug = 0;
+my $quiet    = 1;
+my $debug    = 0;
+my $hermetic = 0;
 my @filtered_args;
 foreach my $arg (@ARGV) {
     if ($arg eq '--quiet') {
@@ -22,6 +25,9 @@ foreach my $arg (@ARGV) {
     elsif ($arg eq '--no-quiet') {
         $quiet = 0;
     }
+    elsif ($arg eq '--hermetic') {
+        $hermetic = 1;
+    }
     else {
         push @filtered_args, $arg;
     }
@@ -29,6 +35,24 @@ foreach my $arg (@ARGV) {
 my $cmd = $filtered_args[0] || $ENV{AUDIT_TEST_CMD};
 if (!$cmd) {
     $cmd = $debug ? 'prove -j4 -rv tests/' : 'prove -j4 -r tests/';
+}
+
+# --- Hermetic /proc/meminfo fixture (SwapTotal: 0 kB) ---
+my $hermetic_dir = tempdir( CLEANUP => 1 );
+my $hermetic_meminfo = File::Spec->catfile( $hermetic_dir, 'proc_meminfo' );
+open( my $mfh, '>', $hermetic_meminfo ) or die "Cannot create $hermetic_meminfo: $!";
+print $mfh "MemTotal:       16384000 kB\n";
+print $mfh "MemFree:         4096000 kB\n";
+print $mfh "MemAvailable:    8192000 kB\n";
+print $mfh "Buffers:          512000 kB\n";
+print $mfh "Cached:          2048000 kB\n";
+print $mfh "SwapTotal:             0 kB\n";
+print $mfh "SwapFree:              0 kB\n";
+close($mfh);
+
+$ENV{MYSQLTUNER_PROC_MEMINFO} = $hermetic_meminfo unless defined $ENV{MYSQLTUNER_PROC_MEMINFO};
+if ($hermetic) {
+    $ENV{GIT_DIR} = '/nonexistent';
 }
 
 # --- Phase 1: Compile-time syntax check and static analysis ---
@@ -223,6 +247,33 @@ if (@warnings) {
 if ($exit_code != 0) {
     print "\n[!] Test suite failed with exit code: $exit_code\n";
     exit $exit_code;
+}
+
+# --- Phase 3: Hermetic Zero-Swap & Gitless Simulation ---
+if ( !$filtered_args[0] && !$ENV{AUDIT_TEST_CMD} && !$ENV{MYSQLTUNER_SKIP_GITLESS_SIM} ) {
+    print "\nPerforming hermetic SwapTotal=0 / GIT_DIR=/nonexistent simulation...\n";
+    local $ENV{GIT_DIR}                = '/nonexistent';
+    local $ENV{MYSQLTUNER_PROC_MEMINFO} = $hermetic_meminfo;
+
+    my @hermetic_cmds = (
+        "$^X mysqltuner.pl --help",
+        "$^X mysqltuner.pl --list-indicators",
+        'prove tests/version_consistency.t tests/pod_cli_sync.t tests/readme_translations_sync.t tests/stress_ci_doc_lint_adversarial.t',
+    );
+
+    for my $hcmd (@hermetic_cmds) {
+        my $hout = qx($hcmd 2>&1);
+        my $hrc  = $? >> 8;
+        if ( $hrc != 0 ) {
+            print STDERR "\n[!] Hermetic Simulation Failed ($hcmd, exit $hrc):\n$hout\n";
+            exit 1;
+        }
+        if ( $hout =~ /Use of uninitialized value|isn't numeric|syntax error|Compilation failed|Can't locate|Bail out!/i ) {
+            print STDERR "\n[!] Hermetic Simulation Warning/Anomaly ($hcmd):\n$hout\n";
+            exit 1;
+        }
+    }
+    print "[OK] Hermetic Simulation: Zero-Swap and Gitless (GIT_DIR=/nonexistent) checks passed cleanly.\n";
 }
 
 print "\n[OK] Test Audit Gate: No execution errors, typos, or anomalies detected in test output.\n";

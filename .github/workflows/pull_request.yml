@@ -24,6 +24,8 @@ jobs:
     steps:
       - name: Setup MySQL Tuner repository
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          fetch-depth: 0
 
       - name: Run POD & CLI metadata contract test
         run: |
@@ -44,6 +46,14 @@ jobs:
       - name: Run README translations synchronization check
         run: |
           prove -v tests/readme_translations_sync.t
+
+      - name: Run Changelog schema and ordering gate
+        run: |
+          perl build/check_changelog_gate.pl
+
+      - name: Verify release notes synchronization
+        run: |
+          perl build/release_gen.pl --check
 
   # This workflow contains a single job called "build"
   test_help:

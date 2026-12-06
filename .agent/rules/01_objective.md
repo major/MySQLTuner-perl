@@ -15,8 +15,8 @@ Dynamic context tracking allows the agent to maintain focus on current prioritie
 $$DYNAMIC\_CONTEXT$$
 
 * **Status:** \[IN PROGRESS\]  
-* **Release Cycle:** `v2.9.4`
-* **Priority Task:** Execute release cycle `v2.9.4`, addressing issues #1010 (chroot/isolated test execution and tree mutation prevention), #1007 (BIGINT UNSIGNED AUTO_INCREMENT primary keys schema modeling), and #992 (Windows system telemetry modernization using PowerShell CIM with WMIC fallback).
+* **Release Cycle:** `v2.9.5`
+* **Priority Task:** Execute release cycle `v2.9.5`, addressing issues #80 (v2.9.5 release tooling, Docker publish guard & OCI labels, README.vi.md parity, ChangelogSort, --list-indicators clean_label, hermetic simulation), #1055 (CentOS 7 Perl 5.16.3 map syntax fix), #1050 (hermetic clean-chroot unit tests), and #1047 (MariaDB SQL diagnostics, AUTO_INCREMENT scoping, NO_AUTO_CREATE_USER gate, and capacity forecasting).
 
 **Success Criteria:**
 

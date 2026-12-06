@@ -53,7 +53,7 @@ subtest 'Issue 932 - mysqltuner.pl container option help text' => sub {
 };
 
 subtest 'Issue 932 - README Docker volume mounting documentation' => sub {
-    my @readme_files = ('README.md', 'README.fr.md', 'README.it.md', 'README.ru.md');
+    my @readme_files = ('README.md', 'README.fr.md', 'README.it.md', 'README.ru.md', 'README.vi.md');
 
     for my $readme (@readme_files) {
         ok(-f $readme, "$readme exists");

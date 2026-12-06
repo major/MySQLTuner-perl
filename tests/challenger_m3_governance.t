@@ -19,7 +19,7 @@ use Cwd qw(getcwd abs_path);
 my $PROJECT_ROOT = abs_path(File::Spec->catdir(File::Basename::dirname(__FILE__), '..'));
 
 subtest "Subtest 1: Governance Files Existence and Baseline Version Parity" => sub {
-    plan tests => 6;
+    plan tests => 7;
 
     my $v_file = File::Spec->catfile($PROJECT_ROOT, 'CURRENT_VERSION.txt');
     ok(-f $v_file, "CURRENT_VERSION.txt exists");
@@ -28,7 +28,13 @@ subtest "Subtest 1: Governance Files Existence and Baseline Version Parity" => s
     close $vfh;
     chomp $current_ver;
     $current_ver =~ s/^\s+|\s+$//g;
-    is($current_ver, '2.9.4', "CURRENT_VERSION.txt target version is 2.9.4");
+    like($current_ver, qr/^\d+\.\d+\.\d+$/, "CURRENT_VERSION.txt target version ($current_ver) follows SemVer");
+    open my $vffh, '<', File::Spec->catfile($PROJECT_ROOT, 'VERSION') or die "Cannot open VERSION: $!";
+    my $version_file_ver = <$vffh>;
+    close $vffh;
+    chomp $version_file_ver;
+    $version_file_ver =~ s/^\s+|\s+$//g;
+    is($current_ver, $version_file_ver, "CURRENT_VERSION.txt ($current_ver) matches VERSION ($version_file_ver)");
 
     my $cl_file = File::Spec->catfile($PROJECT_ROOT, 'Changelog');
     ok(-f $cl_file, "Changelog exists");
@@ -248,7 +254,9 @@ subtest "Subtest 4: Empirical Adversarial Stress-Testing of check_changelog_gate
     # Helper function to setup a mock sandbox
     my $setup_sandbox = sub {
         my $tdir = tempdir(CLEANUP => 1);
-        copy(File::Spec->catfile($PROJECT_ROOT, 'CURRENT_VERSION.txt'), File::Spec->catfile($tdir, 'CURRENT_VERSION.txt'));
+        open my $cv_fh, '>', File::Spec->catfile($tdir, 'CURRENT_VERSION.txt') or die "Cannot write sandbox CURRENT_VERSION.txt: $!";
+        print $cv_fh "2.9.4\n";
+        close $cv_fh;
         copy(File::Spec->catfile($PROJECT_ROOT, 'Changelog'), File::Spec->catfile($tdir, 'Changelog'));
         mkdir(File::Spec->catdir($tdir, 'releases'));
         copy(File::Spec->catfile($PROJECT_ROOT, 'releases', 'v2.9.4.md'), File::Spec->catfile($tdir, 'releases', 'v2.9.4.md'));

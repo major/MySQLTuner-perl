@@ -409,6 +409,7 @@ class TestDocsTutorialsAndHowTos(unittest.TestCase):
             "README.fr.md",
             "README.it.md",
             "README.ru.md",
+            "README.vi.md",
             "AGENT.md",
             "documentation/mcp_ai_integration_guide.md",
             "documentation/mcp_ai_integration_guide.fr.md",

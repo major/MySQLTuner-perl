@@ -123,7 +123,7 @@ if ( $target_ver ne $current_ver ) {
     $mt_content =~ s/(# mysqltuner\.pl - Version )[\d\.]+/${1}$target_ver/;
     $mt_content =~ s/((?:my|our)\s+\$tunerversion\s+=\s+")[\d\.]+(";)/${1}$target_ver${2}/;
     $mt_content =~ s/(MySQLTuner )[\d\.]+( - MySQL High Performance)/${1}$target_ver${2}/;
-    $mt_content =~ s/(Version )[\d\.]+/${1}$target_ver/;
+    $mt_content =~ s/^Version [\d\.]+$/Version $target_ver/m;
 
     open my $omt_fh, '>', $mt_file or die "Cannot write to $mt_file: $!\n";
     print $omt_fh $mt_content;

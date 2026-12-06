@@ -150,7 +150,7 @@ printf '%s\n%s\n%s\n' \
 Expected output (three JSON-RPC response lines):
 
 ```json
-{"jsonrpc": "2.0", "result": {"protocolVersion": "2024-11-05", "capabilities": {"tools": {}, "resources": {}, "prompts": {}}, "serverInfo": {"name": "mysqltuner-mcp", "version": "2.9.4"}}, "id": 1}
+{"jsonrpc": "2.0", "result": {"protocolVersion": "2024-11-05", "capabilities": {"tools": {}, "resources": {}, "prompts": {}}, "serverInfo": {"name": "mysqltuner-mcp", "version": "2.9.5"}}, "id": 1}
 {"jsonrpc": "2.0", "result": {"tools": [{"name": "get_latest_audit", ...}, {"name": "run_audit", ...}, {"name": "analyze_buffer_pool", ...}, {"name": "diagnose_replication_lag", ...}, {"name": "detect_fragmented_tables", ...}, {"name": "apply_recommendation", ...}, {"name": "rollback_recommendation", ...}]}, "id": 2}
 {"jsonrpc": "2.0", "result": {"content": [{"type": "text", "text": "{\n  \"status\": \"OPTIMAL\",\n  \"metrics\": {\n    \"hit_ratio_pct\": 100.0,\n..."}]}]}, "id": 3}
 ```
