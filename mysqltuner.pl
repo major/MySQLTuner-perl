@@ -75,6 +75,7 @@ our $tunerversion = "2.9.5";
 our ( @adjvars, @generalrec, @modeling, @sysrec, @secrec );
 our ( %result, %myvar, %real_vars, %mystat, %mycalc, %myrepl, %myreplicas,
     $dummyselect );
+our ( $last_sql_rc, $last_sql_error );
 our %exported_manifest;
 our (
     $tuner_start_time, $current_section_name, $current_section_start,
@@ -1630,20 +1631,33 @@ sub predictive_capacity_analysis {
           . "% of physical RAM)";
     }
 
-    # 2. Disk Growth Forecasting
-    my $total_size = $result{'Databases'}{'All databases'}{'Total Size'} // 0;
-    my $uptime     = $mystat{'Uptime'}                                   // 0;
+# 2. Disk Growth Forecasting
+# Docs: https://dev.mysql.com/doc/refman/8.4/en/server-status-variables.html#statvar_Uptime
+    my $raw_size   = $result{'Databases'}{'All databases'}{'Total Size'};
+    my $raw_uptime = $mystat{'Uptime'};
+    my $total_size =
+      ( defined($raw_size) && $raw_size =~ /^\d+(?:\.\d+)?$/ )
+      ? $raw_size + 0
+      : 0;
+    my $uptime =
+      ( defined($raw_uptime) && $raw_uptime =~ /^\d+(?:\.\d+)?$/ )
+      ? $raw_uptime + 0
+      : 0;
 
-    if ( $uptime > 86400 && $total_size > 0 ) {
+    if ( $uptime <= 86400 ) {
+        infoprint
+"Growth forecasting: Insufficient uptime (< 24h) for reliable estimation.";
+    }
+    elsif ( $total_size <= 0 ) {
+        infoprint
+"Growth forecasting: Database size telemetry unavailable or zero; skipping estimation.";
+    }
+    else {
         my $growth_per_day = ( $total_size / ( $uptime / 86400 ) );
         infoprint "Estimated data growth: "
           . hr_bytes($growth_per_day)
           . " per day";
         $result{'Capacity'}{'Disk'}{'DailyGrowth'} = $growth_per_day;
-    }
-    else {
-        infoprint
-"Growth forecasting: Insufficient uptime (< 24h) for reliable estimation.";
     }
 }
 
@@ -2539,10 +2553,93 @@ sub check_workload_traffic {
         }
     }
 
-    # 4. Auto-Increment Exhaustion Audit
-    my @auto_inc_cols = select_array(
-"SELECT t.TABLE_SCHEMA, t.TABLE_NAME, c.COLUMN_NAME, c.DATA_TYPE, t.AUTO_INCREMENT, c.COLUMN_TYPE FROM information_schema.tables t JOIN information_schema.columns c ON t.table_schema = c.table_schema AND t.table_name = c.table_name WHERE c.extra = 'auto_increment' AND t.auto_increment IS NOT NULL AND t.table_schema NOT IN ('mysql', 'information_schema', 'performance_schema', 'sys')"
-    );
+# 4. Auto-Increment Exhaustion Audit
+# Docs: https://mariadb.com/kb/en/information-schema-tables-table/ and https://dev.mysql.com/doc/refman/8.4/en/information-schema-optimization.html
+    my $wl_ai_incomplete = 0;
+    my $wl_ai_truncated  = 0;
+    my @auto_inc_cols;
+    my @wl_dbs;
+
+    if ( $result{'Databases'}{'ListFailed'} ) {
+        $wl_ai_incomplete = 1;
+    }
+    elsif ( ref( $result{'Databases'}{'List'} ) eq 'ARRAY' ) {
+        @wl_dbs = @{ $result{'Databases'}{'List'} };
+    }
+    else {
+        $last_sql_rc = 0;
+        $?           = 0;
+        @wl_dbs      = select_array("SHOW DATABASES");
+        if ( ( $last_sql_rc // 0 ) != 0 || $? != 0 ) {
+            $wl_ai_incomplete = 1;
+        }
+    }
+
+    my @wl_user_dbs = grep {
+             defined($_)
+          && $_ ne ''
+          && $_ !~
+          /^(?:information_schema|performance_schema|mysql|sys|lost\+found)$/i
+    } @wl_dbs;
+
+    if ( !$wl_ai_incomplete && @wl_user_dbs ) {
+        foreach my $db (@wl_user_dbs) {
+            my $safe_db = _sql_escape_literal($db);
+            $last_sql_rc = 0;
+            $?           = 0;
+            my @db_rows = select_array(
+"SELECT t.TABLE_SCHEMA, t.TABLE_NAME, c.COLUMN_NAME, c.DATA_TYPE, t.AUTO_INCREMENT, c.COLUMN_TYPE "
+                  . "FROM information_schema.tables t "
+                  . "JOIN information_schema.columns c ON t.table_schema = c.table_schema AND t.table_name = c.table_name "
+                  . "WHERE t.table_schema = '$safe_db' "
+                  . "AND t.table_type = 'BASE TABLE' "
+                  . "AND c.extra = 'auto_increment' "
+                  . "AND t.auto_increment IS NOT NULL LIMIT 10001" );
+            if ( ( $last_sql_rc // 0 ) != 0 || $? != 0 ) {
+                $wl_ai_incomplete = 1;
+                next;
+            }
+            if ( scalar(@db_rows) > 10000 ) {
+                @db_rows          = @db_rows[ 0 .. 9999 ];
+                $wl_ai_truncated  = 1;
+                $wl_ai_incomplete = 1;
+            }
+            push @auto_inc_cols, @db_rows;
+        }
+    }
+    elsif ( !$wl_ai_incomplete && !exists $result{'Databases'}{'List'} ) {
+        $last_sql_rc = 0;
+        $?           = 0;
+        my @rows = select_array(
+"SELECT t.TABLE_SCHEMA, t.TABLE_NAME, c.COLUMN_NAME, c.DATA_TYPE, t.AUTO_INCREMENT, c.COLUMN_TYPE "
+              . "FROM information_schema.tables t "
+              . "JOIN information_schema.columns c ON t.table_schema = c.table_schema AND t.table_name = c.table_name "
+              . "WHERE t.table_type = 'BASE TABLE' "
+              . "AND c.extra = 'auto_increment' "
+              . "AND t.auto_increment IS NOT NULL "
+              . "AND t.table_schema NOT IN ('mysql', 'information_schema', 'performance_schema', 'sys') LIMIT 10001"
+        );
+        if ( ( $last_sql_rc // 0 ) != 0 || $? != 0 ) {
+            $wl_ai_incomplete = 1;
+        }
+        else {
+            if ( scalar(@rows) > 10000 ) {
+                @rows             = @rows[ 0 .. 9999 ];
+                $wl_ai_truncated  = 1;
+                $wl_ai_incomplete = 1;
+            }
+            push @auto_inc_cols, @rows;
+        }
+    }
+
+    $result{'Workload'}{'AutoIncrementAudit'} =
+      $wl_ai_incomplete ? 'incomplete' : 'complete';
+    $result{'Workload'}{'AutoIncrementTruncated'} = $wl_ai_truncated
+      if $wl_ai_truncated;
+    if ($wl_ai_incomplete) {
+        badprint
+"Workload AUTO_INCREMENT exhaustion audit is incomplete due to metadata query failure or row limit truncation.";
+    }
 
     if ( scalar(@auto_inc_cols) > 0 ) {
         foreach my $col_info (@auto_inc_cols) {
@@ -4505,8 +4602,18 @@ if ($is_win) {
     #exit 1;
 }
 
+# Masks inline -p passwords (single-quoted with '\'' escapes, double-quoted, and unquoted).
+sub _mask_cli_passwords {
+    my ($text) = @_;
+    return $text unless defined $text;
+    $text =~ s/(?:^|(?<=[\s(]))-p'(?:[^']|'\\'')*'/-p'***'/g;
+    $text =~ s/(?:^|(?<=[\s(]))-p"(?:\\.|[^"\\])*"/-p"***"/g;
+    $text =~ s/(?:^|(?<=[\s(]))-p(?!['"])\S+/-p***/g;
+    return $text;
+}
+
 # Pure: extract the most relevant error line from mysql/mysqladmin client output.
-# Prefers "ERROR nnnn" lines; masks any inline -p'...' password; truncates long lines.
+# Prefers "ERROR nnnn" lines; masks any inline -p password; truncates long lines.
 # Client error codes: https://dev.mysql.com/doc/mysql-errors/8.4/en/client-error-reference.html
 sub extract_client_error {
     my ($output) = @_;
@@ -4517,7 +4624,7 @@ sub extract_client_error {
     return undef unless @lines;
     my ($err) = grep { /\bERROR\s+\d{4}\b/ } @lines;
     $err = $lines[-1] unless defined $err;
-    $err =~ s/-p'[^']*'/-p'***'/g;
+    $err = _mask_cli_passwords($err);
     $err =~ s/^\s+|\s+$//g;
     $err = substr( $err, 0, 300 ) . '...' if length($err) > 300;
     return $err;
@@ -5036,13 +5143,12 @@ sub build_mysql_connection_command {
     return "$cmd $login";
 }
 
-# MySQL Request Array
-sub select_array {
-    my $req      = shift;
-    my $vertical = "";
-    if ( $req =~ s/\\G$// ) {
-        $vertical = "-E ";
-    }
+# Executes a mysql client query with isolated stderr capture and secret masking.
+sub _execute_mysql_client {
+    my ( $req, $vertical, $caller ) = @_;
+    $vertical //= '';
+    $last_sql_rc    = 0;
+    $last_sql_error = undef;
     debugprint "PERFORM: $req ";
 
 # [REQ-INFRA-01] Escape double quotes, backticks, and dollar signs to prevent shell interpolation
@@ -5053,28 +5159,72 @@ sub select_array {
     my $mcmd   = $mysqlcmd   // 'mysql';
     my $mlogin = $mysqllogin // '';
     my $dnull  = $devnull    // '/dev/null';
-    my @result =
-      execute_system_command(
-        "$mcmd $mlogin $vertical-Bse \"$req_escaped\" 2>>$dnull");
+    my $err_file;
 
-    if ( $? != 0 ) {
-        if ( $req eq '\s' ) {
+    if ( !get_transport_prefix() && !$is_win ) {
+        my $err_fh;
+        ( $err_fh, $err_file ) =
+          eval { File::Temp::tempfile( UNLINK => 0 ) };
+        close($err_fh) if defined $err_fh;
+    }
+    my $err_target = defined($err_file) ? _shell_quote($err_file) : $dnull;
+    my @lines      = execute_system_command(
+        "$mcmd $mlogin ${vertical}-Bse \"$req_escaped\" 2>>$err_target");
+    my $cmd_rc  = $?;
+    my $err_out = '';
+    if ( defined($err_file) && -f $err_file ) {
+        if ( open my $efh, '<', $err_file ) {
+            local $/;
+            $err_out = <$efh> // '';
+            close $efh;
+        }
+        unlink $err_file;
+    }
+    $last_sql_rc = $cmd_rc;
+
+    if ( $cmd_rc != 0 ) {
+        if ( $caller eq 'select_array' && $req eq '\s' ) {
+            $last_sql_rc = 0;
+            $?           = 0;
             debugprint
               "Command \\s is not supported by this client version. Ignoring.";
-            return ();
+            return ( 0, () );
         }
+        $last_sql_error = extract_client_error($err_out);
         badprint "Failed to execute: $req";
-        badprint "FAIL Execute SQL / return code: $?";
+        badprint "FAIL Execute SQL / return code: $cmd_rc";
+        report_client_error($err_out) if length($err_out);
         if ( $opt{debug} ) {
-            my $req_debug = $req_escaped;
-            debugprint execute_system_command(
-                "$mcmd $mlogin $vertical-Bse \"$req_debug\" 2>&1");
+            if ( length($err_out) ) {
+                debugprint _mask_cli_passwords($err_out);
+            }
+            else {
+                my $req_debug = $req_escaped;
+                debugprint _mask_cli_passwords(
+                    scalar execute_system_command(
+                        "$mcmd $mlogin ${vertical}-Bse \"$req_debug\" 2>&1")
+                );
+            }
         }
-
-        #exit $?;
-        return ();
+        $? = $cmd_rc;
+        return ( 0, () );
     }
-    debugprint "select_array: return code : $?";
+
+    debugprint "$caller: return code : $cmd_rc";
+    $? = $cmd_rc;
+    return ( 1, @lines );
+}
+
+# MySQL Request Array
+sub select_array {
+    my $req      = shift;
+    my $vertical = "";
+    if ( $req =~ s/\\G$// ) {
+        $vertical = "-E ";
+    }
+    my ( $ok, @result ) =
+      _execute_mysql_client( $req, $vertical, 'select_array' );
+    return () unless $ok;
     chomp(@result);
     return @result;
 }
@@ -5302,33 +5452,9 @@ sub human_size {
 # MySQL Request one
 sub select_one {
     my $req = shift;
-    debugprint "PERFORM: $req ";
-
-# [REQ-INFRA-01] Escape double quotes, backticks, and dollar signs to prevent shell interpolation
-    my $req_escaped = $req;
-    $req_escaped =~ s/"/\\"/g;
-    $req_escaped =~ s/`/\\`/g;
-    $req_escaped =~ s/\\*\$/\\\$/g;
-    my $mcmd   = $mysqlcmd   // 'mysql';
-    my $mlogin = $mysqllogin // '';
-    my $dnull  = $devnull    // '/dev/null';
-    my $result =
-      execute_system_command("$mcmd $mlogin -Bse \"$req_escaped\" 2>>$dnull");
-    chomp $result if defined $result;
-
-    if ( $? != 0 ) {
-        badprint "Failed to execute: $req";
-        badprint "FAIL Execute SQL / return code: $?";
-        if ( $opt{debug} ) {
-            my $req_debug = $req_escaped;
-            debugprint execute_system_command(
-                "$mcmd $mlogin -Bse \"$req_debug\" 2>&1");
-        }
-
-        #exit $?;
-        return "";
-    }
-    debugprint "select_one: return code : $?";
+    my ( $ok, @lines ) = _execute_mysql_client( $req, '', 'select_one' );
+    return "" unless $ok;
+    my $result = join( "", @lines );
     chomp($result);
     return $result;
 }
@@ -8541,9 +8667,18 @@ sub check_storage_engines {
           : redwrap "-NDBCluster ";
     }
 
-    my @dblist = grep { $_ ne 'lost+found' } select_array "SHOW DATABASES";
+    $last_sql_rc = 0;
+    $?           = 0;
+    my @raw_dbs        = select_array "SHOW DATABASES";
+    my $show_db_failed = ( ( $last_sql_rc // 0 ) != 0 || $? != 0 ) ? 1 : 0;
+    my @dblist         = grep { $_ ne 'lost+found' } @raw_dbs;
 
-    $result{'Databases'}{'List'} = [@dblist];
+    if ($show_db_failed) {
+        $result{'Databases'}{'ListFailed'} = 1;
+    }
+    else {
+        $result{'Databases'}{'List'} = [@dblist];
+    }
     infoprint "Status: $engines";
     if ( mysql_version_ge( 5, 1, 5 ) ) {
 
@@ -8715,6 +8850,8 @@ sub check_storage_engines {
     $result{'MaxInt'} = $maxint;
 
     if ( mysql_version_ge( 5, 0 ) ) {
+
+# Docs: https://mariadb.com/kb/en/information-schema-tables-table/ and https://dev.mysql.com/doc/refman/8.4/en/information-schema-optimization.html
         my $ignore_tables_sql = "";
         if ( $opt{'ignore-tables'} ) {
             my @ignored =
@@ -8723,13 +8860,52 @@ sub check_storage_engines {
             $ignore_tables_sql =
               " AND t.TABLE_NAME NOT IN ('" . join( "','", @ignored ) . "')";
         }
-        my @auto_increment_results = select_array(
+        my @user_dbs = grep {
+                 defined($_)
+              && $_ ne ''
+              && $_ !~ /^(?:information_schema|performance_schema|mysql|sys)$/i
+        } @dblist;
+        my $ai_incomplete = $show_db_failed ? 1 : 0;
+        my $ai_truncated  = 0;
+        my @auto_increment_results;
+
+        if ( !$show_db_failed ) {
+            foreach my $db (@user_dbs) {
+                my $safe_db = _sql_escape_literal($db);
+                $last_sql_rc = 0;
+                $?           = 0;
+                my @db_rows = select_array(
 "SELECT t.TABLE_SCHEMA, t.TABLE_NAME, t.TABLE_ROWS, t.AUTO_INCREMENT, c.DATA_TYPE, c.COLUMN_TYPE "
-              . "FROM information_schema.TABLES t "
-              . "JOIN information_schema.COLUMNS c ON t.TABLE_SCHEMA = c.TABLE_SCHEMA AND t.TABLE_NAME = c.TABLE_NAME "
-              . "WHERE t.TABLE_SCHEMA NOT IN ('information_schema', 'performance_schema', 'mysql', 'sys') "
-              . "AND t.AUTO_INCREMENT IS NOT NULL "
-              . "AND c.EXTRA LIKE '%auto_increment%'$ignore_tables_sql;" );
+                      . "FROM information_schema.TABLES t "
+                      . "JOIN information_schema.COLUMNS c ON t.TABLE_SCHEMA = c.TABLE_SCHEMA AND t.TABLE_NAME = c.TABLE_NAME "
+                      . "WHERE t.TABLE_SCHEMA = '$safe_db' "
+                      . "AND t.TABLE_TYPE = 'BASE TABLE' "
+                      . "AND t.AUTO_INCREMENT IS NOT NULL "
+                      . "AND c.EXTRA LIKE '%auto_increment%'$ignore_tables_sql LIMIT 10001;"
+                );
+                if ( ( $last_sql_rc // 0 ) != 0 || $? != 0 ) {
+                    $ai_incomplete = 1;
+                    next;
+                }
+                if ( scalar(@db_rows) > 10000 ) {
+                    @db_rows       = @db_rows[ 0 .. 9999 ];
+                    $ai_truncated  = 1;
+                    $ai_incomplete = 1;
+                }
+                push @auto_increment_results, @db_rows;
+            }
+        }
+
+        $result{'AutoIncrementCheck'}{'Status'} =
+          $ai_incomplete ? 'incomplete' : 'complete';
+        $result{'AutoIncrementCheck'}{'Truncated'} = $ai_truncated
+          if $ai_truncated;
+        if ($ai_incomplete) {
+            badprint
+"AUTO_INCREMENT capacity check is incomplete due to metadata query failure or row limit truncation.";
+            push @generalrec,
+"Re-run AUTO_INCREMENT capacity audit with sufficient privileges or narrower schema scope (check failed or exceeded 10000-table per-schema limit).";
+        }
 
         foreach my $line (@auto_increment_results) {
             my ( $db, $name, $rows, $autoincrement, $data_type, $col_type ) =
@@ -14981,14 +15157,15 @@ sub check_migration_advisor {
           if defined $myvar{'max_tmp_tables'};
     }
 
-    # SQL Mode audit
-    if ( defined $myvar{'sql_mode'} ) {
+# SQL Mode audit
+# Docs: https://mariadb.com/kb/en/sql-mode/#no_auto_create_user (supported default in MariaDB; removed in MySQL 8.0.11+)
+    if ( !is_mariadb() && defined $myvar{'sql_mode'} ) {
         if ( $myvar{'sql_mode'} =~ /NO_AUTO_CREATE_USER/ ) {
             push @risks,
               {
                 var  => 'sql_mode',
                 note =>
-'NO_AUTO_CREATE_USER is removed in modern versions. Ensure your scripts do not rely on it.'
+'NO_AUTO_CREATE_USER is removed in modern MySQL versions. Ensure your scripts do not rely on it.'
               };
         }
     }

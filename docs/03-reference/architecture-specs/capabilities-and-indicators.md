@@ -10,10 +10,10 @@ offline JSON without connecting to a database (`version`: `2.9.5`).
 
 | Metric | Count | JSON Field | Description |
 | :--- | :--- | :--- | :--- |
-| Total Indicators | `1125` | `summary.total` | Sum of all `good`, `bad`, `info`, and `rec` entries |
+| Total Indicators | `1128` | `summary.total` | Sum of all `good`, `bad`, `info`, and `rec` entries |
 | Efficiency Checks (`OK`) | `165` | `summary.good` | Passing health checks (`goodprint`) |
-| Risk Detections (`WARN`) | `322` | `summary.bad` | Warnings and failures (`badprint`) |
-| Information Points (`INFO`) | `582` | `summary.info` | Telemetry and context outputs (`infoprint`) |
+| Risk Detections (`WARN`) | `324` | `summary.bad` | Warnings and failures (`badprint`) |
+| Information Points (`INFO`) | `583` | `summary.info` | Telemetry and context outputs (`infoprint`) |
 | Recommendations (`REC`) | `56` | `summary.rec` | Explicit advice items (`push_recommendation`) |
 | Feature Subroutines | `39` | `summary.features` | `34` report sections + `5` standalone audit subroutines |
 
