@@ -200,6 +200,7 @@ subtest "Subtest 3: Conventional Commits Scope Whitelist Adherence" => sub {
     ok(exists $ALLOWED_SCOPES{'cli'}, "Scope 'cli' is present in %ALLOWED_SCOPES");
     ok(exists $ALLOWED_SCOPES{'build'}, "Scope 'build' is present in %ALLOWED_SCOPES");
     ok(exists $ALLOWED_SCOPES{'docs'}, "Scope 'docs' is present in %ALLOWED_SCOPES");
+    ok(exists $ALLOWED_SCOPES{'config'}, "Scope 'config' is present in %ALLOWED_SCOPES");
 
     # Verify every scope in Changelog v2.9.4 block
     my $cl_file = File::Spec->catfile($PROJECT_ROOT, 'Changelog');

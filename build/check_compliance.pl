@@ -148,7 +148,7 @@ my %ALLOWED_SCOPES = map { $_ => 1 } (
     'hooks',    'build',    'mcp',          'rules',
     'galera',   'skill',    'skills',       'innodb',
     'replication', 'engine', 'ha',          'triage',
-    'ai',       'compliance'
+    'ai',       'compliance', 'config'
 );
 
 # Lint Changelog structure and scopes for the current version block

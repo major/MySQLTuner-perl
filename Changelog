@@ -1,6 +1,7 @@
 # MySQLTuner Changelog
 
 2.9.5 2026-12-05
+- chore(compliance): allow config scope in check_compliance.pl for upstream Renovate commits
 - chore(release): initialize v2.9.5 release cycle and synchronize baseline version metadata (#80)
 - feat(cli): export normalized clean_label field in --list-indicators JSON catalog (#80)
 - feat(docs): complete Vietnamese README.vi.md translation with 809-line structural parity (#80)
