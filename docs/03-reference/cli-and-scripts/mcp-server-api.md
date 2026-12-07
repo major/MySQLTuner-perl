@@ -11,7 +11,7 @@ output contract for AI integrations.
 | Server Version | `2.9.5` | Synchronized with `mysqltuner.pl` |
 | Protocol Version | `2024-11-05` | JSON-RPC `2.0` (`initialize`, `tools/list`, `tools/call`, `resources/list`, `resources/read`) |
 | Stdio Transport | Default mode | Reads line-delimited JSON-RPC on `stdin`, emits responses on `stdout` |
-| SSE HTTP Transport | `--sse` (`--host`, `--port`) | Defaults `127.0.0.1:8000`; endpoints `GET /sse`, `POST /message`, `GET /health` |
+| SSE HTTP Transport | `--sse` (`--host`, `--port`) | Defaults `127.0.0.1:8000`; `GET /sse` (`endpoint` + `message` events), `POST /message` (`?sessionId=<id>` async `202` or sync `200`), `GET /health` |
 | Daemon Mode | `--daemon` | Runs periodic `mysqltuner.pl --prettyjson --reportfile` loop without RPC server |
 | SSE Auth Guard | `MCP_AUTH_TOKEN` Bearer token | When unset in `--sse` mode, `READ_ONLY` is forced to `true` automatically |
 
@@ -19,13 +19,15 @@ output contract for AI integrations.
 
 | Variable | Default | Purpose |
 | :--- | :--- | :--- |
-| `CACHE_DIR` | `/var/cache/mysqltuner` | Stores `latest.json`, `latest.html`, and `state.json` transaction ledger |
+| `CACHE_DIR` | `/var/cache/mysqltuner` | Lazily initialized on cache access (falls back to system temp dir if unwritable); stores `latest.json`, `latest.html`, `state.json` |
 | `AUDIT_INTERVAL_HOURS` | `12` | Interval in hours between background `run_mysqltuner_cmd()` cycles |
 | `READ_ONLY` | `false` | Blocks `apply_recommendation` and `rollback_recommendation` when `true`/`1`/`yes` |
 | `MYSQLTUNER_PL` | `mysqltuner.pl` | Path to `mysqltuner.pl` binary |
 | `DB_HOST` / `DB_PORT` | unset | Optional target database host and port passed to CLI and `mysql` client |
-| `DB_USER` / `DB_PASSWORD` | unset | Optional database credentials passed to CLI and `mysql` client |
-| `MCP_AUTH_TOKEN` | unset | Optional HTTP `Authorization: Bearer <token>` secret for `--sse` mode |
+| `DB_USER` / `DB_PASSWORD` | unset | Optional database credentials (`DB_PASSWORD` passed via `MYSQL_PWD` subprocess env, never CLI arguments) |
+| `MCP_AUTH_TOKEN` | unset | Optional HTTP `Authorization: Bearer <token>` secret for `--sse` mode (constant-time `hmac.compare_digest`) |
+| `MCP_SUBPROCESS_TIMEOUT` | `120` | Timeout in seconds enforced on `mysqltuner.pl` and `mysql` subprocess calls |
+| `MCP_MAX_BODY_BYTES` | `1048576` | Maximum `POST /message` request body size in bytes (`400` invalid/negative, `413` oversized) |
 
 ## Exposed MCP Resources
 
@@ -53,10 +55,16 @@ output contract for AI integrations.
 - Rejects destructive keywords: `DROP`, `DELETE`, `TRUNCATE`, `INSERT`,
   `UPDATE`, `GRANT`, `REVOKE`, `CREATE`, `REPLACE`, `EXECUTE`, `CALL`.
 - Also rejects `LOAD_FILE`, `LOAD DATA`, `INTO OUTFILE`, `INTO DUMPFILE`,
-  `SHUTDOWN`, `KILL`, and `FLUSH PRIVILEGES`.
+  `SHUTDOWN`, `KILL`, `FLUSH PRIVILEGES`, `DISCARD TABLESPACE`,
+  `IMPORT TABLESPACE`, and `RENAME`.
 - Requires statements to start with `SET GLOBAL`, `SET @@GLOBAL.`,
   `SET PERSIST`, `ALTER TABLE`, `OPTIMIZE TABLE`, or `ANALYZE TABLE` (with
   whitespace after non-dot prefixes).
+- Enforces an explicit safe tuning parameter allowlist (`SAFE_SET_GLOBAL_VARS`)
+  and single-literal assignment syntax for `SET GLOBAL` / `SET @@GLOBAL.` /
+  `SET PERSIST`, rejecting dangerous directives such as `general_log_file`,
+  `slow_query_log_file`, `read_only`, `super_read_only`, `max_connections`,
+  `init_file`, `plugin_dir`, and `secure_file_priv`.
 
 ## `--agent-json` Output Contract (`mysqltuner.pl`)
 

@@ -131,7 +131,7 @@ class TestMCPCacheLockAndAtomicWrites(unittest.TestCase):
         counter_lock = threading.Lock()
         errors = []
 
-        def fake_subprocess_run(args, capture_output=True, text=True, check=True):
+        def fake_subprocess_run(args, capture_output=True, text=True, check=True, **kwargs):
             idx = args.index("--reportfile")
             report_path = args[idx + 1]
             self.assertNotEqual(
@@ -190,7 +190,7 @@ class TestMCPSanitizeSQLStatement(unittest.TestCase):
     def test_allows_valid_single_statements_with_optional_trailing_semicolon(self):
         valid_cases = [
             "SET GLOBAL slow_query_log = ON",
-            "SET GLOBAL max_connections = 200;",
+            "SET GLOBAL table_open_cache = 4000;",
             "SET @@GLOBAL.innodb_buffer_pool_size = 1073741824;",
             "SET PERSIST innodb_flush_log_at_trx_commit = 2;",
             "OPTIMIZE TABLE `app`.`orders`;",

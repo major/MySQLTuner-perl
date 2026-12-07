@@ -11,6 +11,8 @@ import os
 import json
 import time
 import re
+import hmac
+import queue
 import threading
 import subprocess
 import tempfile
@@ -21,15 +23,24 @@ from http.server import ThreadingHTTPServer, BaseHTTPRequestHandler
 import uuid
 
 # Configuration & Defaults
-CACHE_DIR = os.environ.get("CACHE_DIR", "/var/cache/mysqltuner")
+DEFAULT_CACHE_DIR = "/var/cache/mysqltuner"
+CACHE_DIR = os.environ.get("CACHE_DIR", DEFAULT_CACHE_DIR)
 AUDIT_INTERVAL_HOURS = float(os.environ.get("AUDIT_INTERVAL_HOURS", "12"))
 READ_ONLY = os.environ.get("READ_ONLY", "false").lower() in ("true", "1", "yes")
 MYSQLTUNER_SCRIPT = os.environ.get("MYSQLTUNER_PL", "mysqltuner.pl")
 SERVER_VERSION = "2.9.5"
 PROTOCOL_VERSION = "2024-11-05"
+def _get_max_post_body_bytes():
+    """Return positive integer maximum request body size in bytes."""
+    raw = os.environ.get("MCP_MAX_BODY_BYTES", str(1_048_576))
+    try:
+        val = int(raw)
+        return val if val > 0 else 1_048_576
+    except (TypeError, ValueError):
+        return 1_048_576
 
-# Ensure cache directory exists
-os.makedirs(CACHE_DIR, exist_ok=True)
+
+MAX_POST_BODY_BYTES = _get_max_post_body_bytes()
 
 STATE_FILE = os.path.join(CACHE_DIR, "state.json")
 LATEST_JSON = os.path.join(CACHE_DIR, "latest.json")
@@ -37,6 +48,54 @@ LATEST_HTML = os.path.join(CACHE_DIR, "latest.html")
 
 CACHE_LOCK = threading.Lock()
 STATE_LOCK = threading.RLock()
+_CACHE_INIT_LOCK = threading.RLock()
+_FALLBACK_CACHE_DIR = None
+
+
+def ensure_cache_dir():
+    """Lazily initialize the cache directory with a secure private temp fallback."""
+    global CACHE_DIR, STATE_FILE, LATEST_JSON, LATEST_HTML, _FALLBACK_CACHE_DIR
+    with _CACHE_INIT_LOCK:
+        target_dir = os.path.normpath(CACHE_DIR)
+        try:
+            os.makedirs(target_dir, exist_ok=True)
+            if os.access(target_dir, os.W_OK):
+                return CACHE_DIR
+        except OSError:
+            pass
+
+        if _FALLBACK_CACHE_DIR is None or not os.path.isdir(_FALLBACK_CACHE_DIR):
+            uid_suffix = os.getuid() if hasattr(os, "getuid") else "user"
+            _FALLBACK_CACHE_DIR = tempfile.mkdtemp(prefix=f"mysqltuner-mcp-{uid_suffix}-")
+        fallback_dir = _FALLBACK_CACHE_DIR
+
+        if os.path.normpath(CACHE_DIR) == target_dir:
+            old_state_file = STATE_FILE
+            new_state_file = os.path.join(fallback_dir, "state.json")
+            if os.path.isfile(old_state_file) and not os.path.exists(new_state_file):
+                try:
+                    with open(old_state_file, "r", encoding="utf-8") as sf:
+                        _atomic_write_text(new_state_file, sf.read())
+                except OSError:
+                    pass
+            CACHE_DIR = fallback_dir
+            if os.path.normpath(os.path.dirname(STATE_FILE)) == target_dir:
+                STATE_FILE = new_state_file
+            if os.path.normpath(os.path.dirname(LATEST_JSON)) == target_dir:
+                LATEST_JSON = os.path.join(fallback_dir, "latest.json")
+            if os.path.normpath(os.path.dirname(LATEST_HTML)) == target_dir:
+                LATEST_HTML = os.path.join(fallback_dir, "latest.html")
+        return fallback_dir
+
+
+def _get_subprocess_timeout():
+    """Return positive integer timeout in seconds for external subprocesses."""
+    raw = os.environ.get("MCP_SUBPROCESS_TIMEOUT", "120")
+    try:
+        val = int(raw)
+        return val if val > 0 else 120
+    except (TypeError, ValueError):
+        return 120
 
 
 def _atomic_write_text(target_path, content):
@@ -61,6 +120,7 @@ def _atomic_write_text(target_path, content):
 # State Management
 def load_state():
     with STATE_LOCK:
+        ensure_cache_dir()
         if os.path.exists(STATE_FILE):
             try:
                 with open(STATE_FILE, "r", encoding="utf-8") as f:
@@ -72,6 +132,7 @@ def load_state():
 
 def save_state(state):
     with STATE_LOCK:
+        ensure_cache_dir()
         try:
             _atomic_write_text(STATE_FILE, json.dumps(state, indent=2))
         except Exception as e:
@@ -87,6 +148,7 @@ def run_mysqltuner_cmd():
         if os.path.exists(cand):
             script_path = os.path.abspath(cand)
 
+    ensure_cache_dir()
     html_dir = os.path.dirname(os.path.abspath(LATEST_HTML))
     os.makedirs(html_dir, exist_ok=True)
     tmp_html_fd, tmp_html_path = tempfile.mkstemp(prefix=".tmp_report_", suffix=".html", dir=html_dir)
@@ -99,6 +161,7 @@ def run_mysqltuner_cmd():
     db_user = os.environ.get("DB_USER")
     db_pass = os.environ.get("DB_PASSWORD")
 
+    env = os.environ.copy()
     if db_host:
         args.extend(["--host", db_host])
     if db_port:
@@ -106,15 +169,30 @@ def run_mysqltuner_cmd():
     if db_user:
         args.extend(["--user", db_user])
     if db_pass:
-        args.extend(["--pass", db_pass])
+        env["MYSQL_PWD"] = db_pass
+        args.extend(["--passenv", "MYSQL_PWD"])
 
+    timeout_sec = _get_subprocess_timeout()
     try:
-        result = subprocess.run(args, capture_output=True, text=True, check=True)
+        result = subprocess.run(
+            args,
+            stdin=subprocess.DEVNULL,
+            capture_output=True,
+            text=True,
+            check=True,
+            env=env,
+            timeout=timeout_sec,
+        )
         with CACHE_LOCK:
             _atomic_write_text(LATEST_JSON, result.stdout)
             if os.path.exists(tmp_html_path) and os.path.getsize(tmp_html_path) > 0:
                 os.replace(tmp_html_path, LATEST_HTML)
         return True, result.stdout
+    except subprocess.TimeoutExpired:
+        return False, json.dumps({
+            "error": "timeout",
+            "message": f"MySQLTuner execution timed out after {timeout_sec}s.",
+        })
     except subprocess.CalledProcessError as e:
         err_msg = f"MySQLTuner failed with code {e.returncode}: {e.stderr or e.stdout}"
         return False, err_msg
@@ -127,6 +205,7 @@ def run_mysqltuner_cmd():
             except OSError:
                 pass
 
+
 def run_db_query(query):
     mysql_cmd = ["mysql", "-Bse", query]
     db_host = os.environ.get("DB_HOST")
@@ -134,6 +213,7 @@ def run_db_query(query):
     db_user = os.environ.get("DB_USER")
     db_pass = os.environ.get("DB_PASSWORD")
 
+    env = os.environ.copy()
     if db_host:
         mysql_cmd.extend(["-h", db_host])
     if db_port:
@@ -141,15 +221,108 @@ def run_db_query(query):
     if db_user:
         mysql_cmd.extend(["-u", db_user])
     if db_pass:
-        mysql_cmd.extend([f"-p{db_pass}"])
+        env["MYSQL_PWD"] = db_pass
 
+    timeout_sec = _get_subprocess_timeout()
     try:
-        res = subprocess.run(mysql_cmd, capture_output=True, text=True, check=True)
+        res = subprocess.run(
+            mysql_cmd,
+            stdin=subprocess.DEVNULL,
+            capture_output=True,
+            text=True,
+            check=True,
+            env=env,
+            timeout=timeout_sec,
+        )
         return True, res.stdout.strip()
+    except subprocess.TimeoutExpired:
+        return False, json.dumps({
+            "error": "timeout",
+            "message": f"Database query timed out after {timeout_sec}s.",
+        })
     except subprocess.CalledProcessError as e:
         return False, e.stderr.strip() if e.stderr else str(e)
     except Exception as e:
         return False, str(e)
+
+
+SAFE_SET_GLOBAL_VARS = frozenset({
+    "aria_pagecache_buffer_size",
+    "aria_sort_buffer_size",
+    "binlog_cache_size",
+    "binlog_format",
+    "binlog_stmt_cache_size",
+    "bulk_insert_buffer_size",
+    "connect_timeout",
+    "eq_range_index_dive_limit",
+    "host_cache_size",
+    "innodb_adaptive_hash_index",
+    "innodb_autoinc_lock_mode",
+    "innodb_buffer_pool_instances",
+    "innodb_buffer_pool_size",
+    "innodb_commit_concurrency",
+    "innodb_concurrency_tickets",
+    "innodb_flush_log_at_trx_commit",
+    "innodb_flush_neighbors",
+    "innodb_flushing_avg_loops",
+    "innodb_io_capacity",
+    "innodb_io_capacity_max",
+    "innodb_log_buffer_size",
+    "innodb_lru_scan_depth",
+    "innodb_max_dirty_pages_pct",
+    "innodb_max_dirty_pages_pct_lwm",
+    "innodb_old_blocks_pct",
+    "innodb_old_blocks_time",
+    "innodb_purge_threads",
+    "innodb_read_io_threads",
+    "innodb_snapshot_isolation",
+    "innodb_spin_wait_delay",
+    "innodb_stats_on_metadata",
+    "innodb_sync_spin_loops",
+    "innodb_thread_concurrency",
+    "innodb_write_io_threads",
+    "interactive_timeout",
+    "join_buffer_size",
+    "key_buffer_size",
+    "key_cache_age_threshold",
+    "key_cache_block_size",
+    "key_cache_division_limit",
+    "log_queries_not_using_indexes",
+    "log_slow_admin_statements",
+    "long_query_time",
+    "max_allowed_packet",
+    "max_connect_errors",
+    "max_heap_table_size",
+    "max_length_for_sort_data",
+    "min_examined_row_limit",
+    "myisam_sort_buffer_size",
+    "net_read_timeout",
+    "net_write_timeout",
+    "optimizer_search_depth",
+    "preload_buffer_size",
+    "query_cache_limit",
+    "query_cache_size",
+    "query_cache_type",
+    "read_buffer_size",
+    "read_rnd_buffer_size",
+    "replica_parallel_type",
+    "replica_parallel_workers",
+    "slave_parallel_mode",
+    "slave_parallel_threads",
+    "slave_parallel_type",
+    "slave_parallel_workers",
+    "slow_query_log",
+    "sort_buffer_size",
+    "sync_binlog",
+    "table_definition_cache",
+    "table_open_cache",
+    "table_open_cache_instances",
+    "thread_cache_size",
+    "thread_pool_size",
+    "tmp_table_size",
+    "wait_timeout",
+})
+
 
 # SQL Sanitizer & Safety Guardrails
 def sanitize_sql_statement(statement):
@@ -184,14 +357,16 @@ def sanitize_sql_statement(statement):
         return False, "Multiple SQL statements in a single execution are strictly prohibited for safety.", ""
 
     single_stmt = stmt_body
-    normalized = re.sub(r'\s+', ' ', single_stmt).upper().strip()
+    collapsed = re.sub(r'\s+', ' ', single_stmt).strip()
+    normalized = collapsed.upper()
 
     # Disallow destructive keywords anywhere in statement
     blacklisted = [
         r'\bDROP\b', r'\bDELETE\b', r'\bTRUNCATE\b', r'\bINSERT\b', r'\bUPDATE\b',
         r'\bGRANT\b', r'\bREVOKE\b', r'\bCREATE\b', r'\bREPLACE\b', r'\bEXECUTE\b',
         r'\bCALL\b', r'\bLOAD_FILE\b', r'\bLOAD\s+DATA\b', r'\bINTO\s+OUTFILE\b', r'\bINTO\s+DUMPFILE\b',
-        r'\bSHUTDOWN\b', r'\bKILL\b', r'\bFLUSH\s+PRIVILEGES\b'
+        r'\bSHUTDOWN\b', r'\bKILL\b', r'\bFLUSH\s+PRIVILEGES\b',
+        r'\bDISCARD\s+TABLESPACE\b', r'\bIMPORT\s+TABLESPACE\b', r'\bRENAME\b'
     ]
     for pattern in blacklisted:
         if re.search(pattern, normalized):
@@ -202,11 +377,32 @@ def sanitize_sql_statement(statement):
     if not any(normalized.startswith(prefix) for prefix in allowed_prefixes):
         return False, f"Execution rejected: Statement must begin with one of {allowed_prefixes}.", ""
 
+    # Enforce explicit safe allowlist and single literal assignment for SET GLOBAL / SET PERSIST
+    if normalized.startswith(("SET GLOBAL ", "SET @@GLOBAL.", "SET PERSIST ")):
+        set_match = re.match(
+            r'^SET\s+(?:GLOBAL\s+|@@GLOBAL\.|PERSIST\s+)([a-zA-Z_][a-zA-Z0-9_]*)\s*=\s*(.+)$',
+            collapsed,
+            re.IGNORECASE,
+        )
+        if not set_match:
+            return False, "Execution rejected: Invalid SET GLOBAL syntax.", ""
+        var_name = set_match.group(1).lower()
+        rhs_val = set_match.group(2).strip()
+        if var_name not in SAFE_SET_GLOBAL_VARS:
+            return False, f"Execution rejected: Global variable '{var_name}' is not in the safe tuning allowlist.", ""
+        if not re.match(
+            r"^(?:\d+(?:\.\d+)?|ON|OFF|TRUE|FALSE|DEFAULT|'[A-Za-z0-9_.-]+'|\"[A-Za-z0-9_.-]+\")$",
+            rhs_val,
+            re.IGNORECASE,
+        ):
+            return False, "Execution rejected: SET GLOBAL value must be a single safe literal.", ""
+
     return True, "OK", single_stmt
 
 # Tool Handlers
 def handle_get_latest_audit(arguments):
     with CACHE_LOCK:
+        ensure_cache_dir()
         if os.path.exists(LATEST_JSON):
             try:
                 with open(LATEST_JSON, "r", encoding="utf-8") as f:
@@ -240,11 +436,13 @@ def handle_apply_recommendation(arguments):
     var_name = arguments.get("variable_name")
     old_value = None
     if var_name:
-        # Validate variable name characters (alphanumeric and underscore only)
-        if re.match(r'^[a-zA-Z0-9_]+$', var_name):
-            success, val = run_db_query(f"SELECT @@global.{var_name}")
-            if success:
-                old_value = val
+        # Validate variable name characters and safe tuning allowlist
+        if not isinstance(var_name, str) or not re.match(r'^[a-zA-Z0-9_]+$', var_name) or var_name.lower() not in SAFE_SET_GLOBAL_VARS:
+            return {"isError": True, "content": [{"type": "text", "text": f"Safety verification failed: variable_name '{var_name}' is not in the safe tuning allowlist."}]}
+        success, val = run_db_query(f"SELECT @@global.{var_name}")
+        if not success:
+            return {"isError": True, "content": [{"type": "text", "text": f"Baseline capture failed for '{var_name}': {val}"}]}
+        old_value = val
 
     success, err = run_db_query(clean_stmt)
     if not success:
@@ -290,8 +488,8 @@ def handle_rollback_recommendation(arguments):
         old_value = target.get("old_value")
 
         if var_name and old_value is not None:
-            if not re.match(r'^[a-zA-Z0-9_]+$', var_name):
-                return {"isError": True, "content": [{"type": "text", "text": f"Invalid variable name in state: {var_name}"}]}
+            if not isinstance(var_name, str) or not re.match(r'^[a-zA-Z0-9_]+$', var_name) or var_name.lower() not in SAFE_SET_GLOBAL_VARS:
+                return {"isError": True, "content": [{"type": "text", "text": f"Variable '{var_name}' in state is not in the safe tuning allowlist."}]}
             # Safely quote string or numeric
             if isinstance(old_value, (int, float)) or str(old_value).isdigit():
                 rollback_stmt = f"SET GLOBAL {var_name} = {old_value}"
@@ -965,15 +1163,15 @@ def dispatch_jsonrpc(req_raw):
 
         content = ""
         mime = "text/plain"
-        target_path = None
-        if uri == "mysqltuner://reports/latest.json":
-            target_path = LATEST_JSON
-            mime = "application/json"
-        elif uri == "mysqltuner://reports/latest.html":
-            target_path = LATEST_HTML
-            mime = "text/html"
-
         with CACHE_LOCK:
+            ensure_cache_dir()
+            target_path = None
+            if uri == "mysqltuner://reports/latest.json":
+                target_path = LATEST_JSON
+                mime = "application/json"
+            elif uri == "mysqltuner://reports/latest.html":
+                target_path = LATEST_HTML
+                mime = "text/html"
             if target_path and os.path.exists(target_path):
                 try:
                     with open(target_path, "r", encoding="utf-8") as f:
@@ -1008,10 +1206,29 @@ def dispatch_jsonrpc(req_raw):
 # SSE HTTP Transport Server
 class MCPSSEHandler(BaseHTTPRequestHandler):
     sessions = {}
+    sessions_lock = threading.Lock()
+
+    def setup(self):
+        if hasattr(self.request, "settimeout"):
+            try:
+                read_timeout = float(os.environ.get("MCP_HTTP_READ_TIMEOUT", "30"))
+                if read_timeout > 0:
+                    self.request.settimeout(read_timeout)
+            except (TypeError, ValueError, OSError):
+                pass
+        super().setup()
 
     def log_message(self, format, *args):
         # Suppress noisy standard HTTP logging to stdout
         sys.stderr.write("%s - - [%s] %s\n" % (self.address_string(), self.log_date_time_string(), format % args))
+
+    def _send_json_response(self, status_code, payload):
+        body_bytes = json.dumps(payload).encode("utf-8")
+        self.send_response(status_code)
+        self.send_header("Content-Type", "application/json")
+        self.send_header("Content-Length", str(len(body_bytes)))
+        self.end_headers()
+        self.wfile.write(body_bytes)
 
     def check_auth(self):
         token = os.environ.get("MCP_AUTH_TOKEN")
@@ -1019,7 +1236,8 @@ class MCPSSEHandler(BaseHTTPRequestHandler):
             return True
         auth = self.headers.get("Authorization", "")
         if auth.startswith("Bearer "):
-            return auth[7:].strip() == token
+            provided = auth[7:].strip()
+            return hmac.compare_digest(provided.encode("utf-8"), token.encode("utf-8"))
         return False
 
     def do_HEAD(self):
@@ -1044,63 +1262,112 @@ class MCPSSEHandler(BaseHTTPRequestHandler):
 
     def do_GET(self):
         if not self.check_auth():
-            self.send_response(401)
-            self.send_header("Content-Type", "application/json")
-            self.end_headers()
-            self.wfile.write(json.dumps({"error": "Unauthorized"}).encode("utf-8"))
+            self._send_json_response(401, {"error": "Unauthorized"})
             return
         parsed = urllib.parse.urlparse(self.path)
         if parsed.path == "/sse":
             session_id = str(uuid.uuid4())
-            self.send_response(200)
-            self.send_header("Content-Type", "text/event-stream")
-            self.send_header("Cache-Control", "no-cache")
-            self.send_header("Connection", "keep-alive")
-            self.end_headers()
+            session_queue = queue.Queue(maxsize=256)
+            with MCPSSEHandler.sessions_lock:
+                MCPSSEHandler.sessions[session_id] = session_queue
 
-            # Announce endpoint event
-            endpoint_msg = f"event: endpoint\ndata: /message?sessionId={session_id}\n\n"
-            self.wfile.write(endpoint_msg.encode("utf-8"))
-            self.wfile.flush()
-
-            # Keep connection alive
             try:
+                self.send_response(200)
+                self.send_header("Content-Type", "text/event-stream")
+                self.send_header("Cache-Control", "no-cache")
+                self.send_header("Connection", "keep-alive")
+                self.end_headers()
+
+                # Announce endpoint event per MCP 2024-11-05 SSE specification
+                endpoint_msg = f"event: endpoint\ndata: /message?sessionId={session_id}\n\n"
+                self.wfile.write(endpoint_msg.encode("utf-8"))
+                self.wfile.flush()
+
+                # Stream queued responses and periodic keepalives
                 while True:
-                    time.sleep(15)
-                    self.wfile.write(b": ping\n\n")
-                    self.wfile.flush()
-            except (BrokenPipeError, ConnectionResetError):
+                    try:
+                        event_payload = session_queue.get(timeout=15)
+                        if event_payload is None:
+                            break
+                        self.wfile.write(event_payload.encode("utf-8"))
+                        self.wfile.flush()
+                    except queue.Empty:
+                        self.wfile.write(b": ping\n\n")
+                        self.wfile.flush()
+            except (BrokenPipeError, ConnectionResetError, OSError):
                 pass
+            finally:
+                with MCPSSEHandler.sessions_lock:
+                    MCPSSEHandler.sessions.pop(session_id, None)
         elif parsed.path == "/health":
-            self.send_response(200)
-            self.send_header("Content-Type", "application/json")
-            self.end_headers()
-            self.wfile.write(json.dumps({"status": "healthy", "version": SERVER_VERSION}).encode("utf-8"))
+            self._send_json_response(200, {"status": "healthy", "version": SERVER_VERSION})
         else:
             self.send_response(404)
             self.end_headers()
 
     def do_POST(self):
         if not self.check_auth():
-            self.send_response(401)
-            self.send_header("Content-Type", "application/json")
-            self.end_headers()
-            self.wfile.write(json.dumps({"error": "Unauthorized"}).encode("utf-8"))
+            self._send_json_response(401, {"error": "Unauthorized"})
             return
         parsed = urllib.parse.urlparse(self.path)
         if parsed.path == "/message":
-            length = int(self.headers.get("Content-Length", 0))
-            body = self.rfile.read(length).decode("utf-8")
+            raw_length = self.headers.get("Content-Length")
+            if raw_length is None:
+                length = 0
+            else:
+                try:
+                    length = int(raw_length.strip())
+                except (TypeError, ValueError):
+                    self._send_json_response(400, {"error": "Invalid Content-Length header"})
+                    return
+                if length < 0:
+                    self._send_json_response(400, {"error": "Negative Content-Length header"})
+                    return
+                if length > MAX_POST_BODY_BYTES:
+                    self._send_json_response(
+                        413,
+                        {"error": f"Request body exceeds maximum allowed size ({MAX_POST_BODY_BYTES} bytes)"},
+                    )
+                    return
+
+            raw_body = self.rfile.read(length) if length > 0 else b""
+            try:
+                body = raw_body.decode("utf-8")
+            except UnicodeDecodeError:
+                self._send_json_response(400, {"error": "Request body must be valid UTF-8"})
+                return
+
+            query_params = urllib.parse.parse_qs(parsed.query, keep_blank_values=True)
+            session_id = query_params.get("sessionId", [None])[0]
+            if session_id is not None:
+                with MCPSSEHandler.sessions_lock:
+                    session_queue = MCPSSEHandler.sessions.get(session_id)
+                if session_queue is None:
+                    self._send_json_response(404, {"error": f"Unknown or expired sessionId: {session_id}"})
+                    return
+
             resp, is_notification = dispatch_jsonrpc(body)
 
-            if is_notification:
+            if session_id is not None:
+                with MCPSSEHandler.sessions_lock:
+                    active_queue = MCPSSEHandler.sessions.get(session_id)
+                    if active_queue is None:
+                        self._send_json_response(404, {"error": f"Unknown or expired sessionId: {session_id}"})
+                        return
+                    if not is_notification and resp is not None:
+                        sse_event = f"event: message\ndata: {json.dumps(resp)}\n\n"
+                        try:
+                            active_queue.put_nowait(sse_event)
+                        except queue.Full:
+                            self._send_json_response(503, {"error": "SSE session queue full"})
+                            return
+                self.send_response(202)
+                self.end_headers()
+            elif is_notification:
                 self.send_response(202)
                 self.end_headers()
             else:
-                self.send_response(200)
-                self.send_header("Content-Type", "application/json")
-                self.end_headers()
-                self.wfile.write(json.dumps(resp).encode("utf-8"))
+                self._send_json_response(200, resp)
         else:
             self.send_response(404)
             self.end_headers()
@@ -1117,6 +1384,13 @@ def run_sse_server(host="127.0.0.1", port=8000):
     except KeyboardInterrupt:
         pass
     finally:
+        with MCPSSEHandler.sessions_lock:
+            for q in MCPSSEHandler.sessions.values():
+                try:
+                    q.put_nowait(None)
+                except queue.Full:
+                    pass
+            MCPSSEHandler.sessions.clear()
         server.server_close()
 
 # Stdio Loop

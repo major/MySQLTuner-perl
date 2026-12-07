@@ -13,6 +13,7 @@
 - fix(docs): restore valid SQL GRANT privilege names (REPLICATION SLAVE, REPLICATION MASTER ADMIN) across READMEs, supported-versions.md, and sync_translations.pl (#91)
 - fix(engine): preserve MariaDB identity on single-hyphen version strings across calculations and route downstream checks via is_mariadb (#93)
 - fix(engine): surface SQL client errors, scope AUTO_INCREMENT checks, gate MariaDB NO_AUTO_CREATE_USER, and refine growth forecast (#1047)
+- fix(mcp): pass DB_PASSWORD via MYSQL_PWD, enforce subprocess timeouts, constant-time Bearer auth, bounded POST bodies, lazy cache fallback, SQL allowlist, and MCP 2024-11-05 SSE routing (#95)
 - fix(release): anchor POD version regex in release_orchestrator.pl and centralize ChangelogSort (#80)
 - fix(test): isolate chroot unit tests from missing mysqladmin, PyYAML, and QA file writes (#1050)
 - test(ci): add clean-chroot tarball simulation test suite for issue 1050 (#1050)
@@ -22,11 +23,13 @@
 - test(docs): enforce live --list-indicators parity, dynamic offline Mermaid PNG fallbacks, strict file:// URI rejection, and valid SQL privilege keywords across doc test suites (#91)
 - test(engine): add regression tests for single-hyphen MariaDB version detection across calculations and downstream audits (#93)
 - test(engine): add unit tests for SQL stderr diagnostics, MariaDB SQL mode, and scoped AUTO_INCREMENT checks (#1047)
+- test(mcp): add security, timeout, request-bound, lazy-cache, and SSE routing tests in unit_mcp_security_hardening.py (#95)
 - ci(container): guard Docker Hub publish workflow for forks, add OCI labels, and sync capped overview (#80)
 - ci(docs): expand docs-ci.yml triggers and enforce --check-clarity, --check-mermaid-png, and --check-ste (#97)
 - ci(release): enforce check_changelog_gate.pl and release_gen.pl --check in pull_request workflow (#80)
 - docs(docs): convert legacy guides in documentation/ to canonical pointers, prune POTENTIAL_ISSUES.md, and replace master blob URLs in docs/ (#97)
 - docs(docs): synchronize v2.9.5 indicator counts, offline Mermaid PNG fallbacks, clarity rules, multilingual README test commands, workflow catalog, INTERNALS.md, and relative documentation links (#91)
+- docs(mcp): document MYSQL_PWD, MCP_SUBPROCESS_TIMEOUT, MCP_MAX_BODY_BYTES, SET GLOBAL allowlist, and SSE routing in mcp-server-api.md (#95)
 
 2.9.4 2026-11-16
 - chore(ai): adapt AI governance rules and add skills for isolated testing and Windows telemetry (#1010)
