@@ -324,7 +324,7 @@ subtest 'Challenge 6: infocmd_tab output capture context and SHOW query deduplic
         my ($q) = @_;
         $queries_issued{$q}++;
         if ($q eq 'SHOW GLOBAL VARIABLES') {
-            return ("max_connections\t200", "innodb_page_size\t16384");
+            return ("version\t8.4.0-MySQL", "have_innodb\tYES", "max_connections\t200", "innodb_page_size\t16384");
         }
         if ($q eq 'SHOW GLOBAL STATUS') {
             return ("Uptime\t7200", "Questions\t50000");

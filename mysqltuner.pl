@@ -3999,7 +3999,7 @@ sub mysql_cloud_discovery {
     }
 
     # 2. GCP Detection (Cloud SQL)
-    elsif (( $myvar{'version_comment'} // '' ) =~ /Google/i
+    elsif ( ( $myvar{'version_comment'} // '' ) =~ /Google/i
         || defined $myvar{'cloudsql_instance_id'}
         || ( $myvar{'socket'} // '' ) =~ m{/cloudsql/} )
     {
@@ -6170,7 +6170,7 @@ sub log_file_recommendations {
     }
 
     # Try to find logs from docker/podman if file doesn't exist locally
-    elsif (!-f "$myvar{'log_error'}"
+    elsif ( !-f "$myvar{'log_error'}"
         && $myvar{'log_error'} !~ /^(docker|podman|kubectl|systemd):/
         && !is_docker() )
     {
@@ -6588,7 +6588,7 @@ our $cached_other_process_memory;
 sub get_other_process_memory {
     return 0 if ( $opt{noprocess} // 0 );
     return 0 if ( ( $opt{tbstat} // 0 ) == 0 );
-    return 0 if $is_win;                    #Windows cmd cannot provide this
+    return 0 if $is_win;                        #Windows cmd cannot provide this
     return $cached_other_process_memory if defined $cached_other_process_memory;
 
     my @procs         = execute_system_command('ps eaxo pid,rss,pcpu,command');
@@ -8410,7 +8410,7 @@ sub get_replication_status {
 
 # BEGIN GENERATED SUPPORTED VERSIONS (source: build/ci_matrix.json)
 # Do not edit by hand: run `perl build/sync_supported_versions.pl`
-our @SUPPORTED_LTS_VERSIONS        = qw(8.0 8.4 9.7 10.11 11.4 11.8 12.3);
+our @SUPPORTED_LTS_VERSIONS        = qw(8.4 9.7 10.11 11.4 11.8 12.3);
 our @SUPPORTED_SHORT_TERM_VERSIONS = qw(13.0 26.10);
 
 # END GENERATED SUPPORTED VERSIONS
@@ -9547,7 +9547,7 @@ sub calculations {
         }
         elsif ( $myvar{'version'} =~ /-/ ) {
             my $prefix = quotemeta("$myvar{'version'}-");
-            if ( $real_vars{'version'} ne $myvar{'version'}
+            if (   $real_vars{'version'} ne $myvar{'version'}
                 && $real_vars{'version'} !~ /^$prefix/ )
             {
                 $real_vars{'version'} = $myvar{'version'};
@@ -10055,7 +10055,7 @@ sub mysql_stats {
 
         #return;
     }
-    elsif ( ( $myvar{'query_cache_size'} // 0 ) < 1
+    elsif (( $myvar{'query_cache_size'} // 0 ) < 1
         or ( $myvar{'query_cache_type'} // '' ) eq "OFF" )
     {
         goodprint
@@ -10292,8 +10292,7 @@ sub mysql_stats {
         }
         else {
             if ( ( $mycalc{'thread_cache_hit_rate'} // 0 ) <= 50 ) {
-                badprint
-                  "Thread cache hit rate: "
+                badprint "Thread cache hit rate: "
                   . ( $mycalc{'thread_cache_hit_rate'} // 0 ) . "% ("
                   . hr_num( $mystat{'Threads_created'} )
                   . " created / "
@@ -10600,7 +10599,7 @@ sub mysql_myisam {
     infoprint " +-- KB Size :" . hr_bytes( $myvar{'key_buffer_size'} );
     infoprint " +-- KB Used Size :"
       . hr_bytes( ( $myvar{'key_buffer_size'} // 0 ) -
-          ( $mystat{'Key_blocks_unused'} // 0 ) *
+          ( $mystat{'Key_blocks_unused'}   // 0 ) *
           ( $myvar{'key_cache_block_size'} // 0 ) );
     infoprint " +-- KB used :" . $mycalc{'pct_key_buffer_used'} . "%";
     infoprint " +-- Read KB hit rate: $mycalc{'pct_keys_from_mem'}% ("
@@ -10640,7 +10639,7 @@ sub mysql_myisam {
         # No queries have run that would use keys
         infoprint "Key buffer used: $mycalc{'pct_key_buffer_used'}% ("
           . hr_bytes( ( $myvar{'key_buffer_size'} // 0 ) -
-              ( $mystat{'Key_blocks_unused'} // 0 ) *
+              ( $mystat{'Key_blocks_unused'}   // 0 ) *
               ( $myvar{'key_cache_block_size'} // 0 ) )
           . " used / "
           . hr_bytes( $myvar{'key_buffer_size'} // 0 )
@@ -10653,7 +10652,7 @@ sub mysql_myisam {
     if ( $mycalc{'pct_key_buffer_used'} < 90 ) {
         badprint "Key buffer used: $mycalc{'pct_key_buffer_used'}% ("
           . hr_bytes( ( $myvar{'key_buffer_size'} // 0 ) -
-              ( $mystat{'Key_blocks_unused'} // 0 ) *
+              ( $mystat{'Key_blocks_unused'}   // 0 ) *
               ( $myvar{'key_cache_block_size'} // 0 ) )
           . " used / "
           . hr_bytes( $myvar{'key_buffer_size'} // 0 )
@@ -10840,52 +10839,52 @@ sub get_pf_memory {
 
 # Recommendations for Performance Schema
 sub mysql_pfs_stage_and_wait_profiling {
-        # Audit Performance Schema stage and wait event profiling
-        my %pfs_stages;
-        my %pfs_waits;
-        my @stage_rows = select_array(
-"SELECT event_name, count_star, ROUND(sum_timer_wait/1000000000, 2) "
-              . "FROM performance_schema.events_stages_summary_global_by_event_name "
-              . "WHERE event_name IN ('stage/sql/Creating tmp table', 'stage/sql/Sorting result')"
-        );
-        foreach my $row (@stage_rows) {
-            my ( $ev, $cnt, $lat ) = split /\t/, $row;
-            if ( defined $ev ) {
-                $pfs_stages{$ev} = {
-                    count      => $cnt // 0,
-                    latency_ms => $lat // 0,
-                };
-            }
-        }
 
-        my @wait_rows = select_array(
-"SELECT event_name, count_star, ROUND(sum_timer_wait/1000000000, 2) "
-              . "FROM performance_schema.events_waits_summary_global_by_event_name "
-              . "WHERE event_name LIKE 'wait/synch/mutex/innodb%' "
-              . "   OR event_name LIKE 'wait/io/file/innodb/innodb_data_file%'"
-        );
-        foreach my $row (@wait_rows) {
-            my ( $ev, $cnt, $lat ) = split /\t/, $row;
-            if ( defined $ev ) {
-                $pfs_waits{$ev} = {
-                    count      => $cnt // 0,
-                    latency_ms => $lat // 0,
-                };
-            }
+    # Audit Performance Schema stage and wait event profiling
+    my %pfs_stages;
+    my %pfs_waits;
+    my @stage_rows = select_array(
+        "SELECT event_name, count_star, ROUND(sum_timer_wait/1000000000, 2) "
+          . "FROM performance_schema.events_stages_summary_global_by_event_name "
+          . "WHERE event_name IN ('stage/sql/Creating tmp table', 'stage/sql/Sorting result')"
+    );
+    foreach my $row (@stage_rows) {
+        my ( $ev, $cnt, $lat ) = split /\t/, $row;
+        if ( defined $ev ) {
+            $pfs_stages{$ev} = {
+                count      => $cnt // 0,
+                latency_ms => $lat // 0,
+            };
         }
+    }
 
-        my @pfs_findings =
-          audit_pfs_stage_profiling( \%pfs_stages, \%pfs_waits );
-        foreach my $f (@pfs_findings) {
-            badprint $f->{message};
-            push @generalrec, $f->{recommendation};
+    my @wait_rows = select_array(
+        "SELECT event_name, count_star, ROUND(sum_timer_wait/1000000000, 2) "
+          . "FROM performance_schema.events_waits_summary_global_by_event_name "
+          . "WHERE event_name LIKE 'wait/synch/mutex/innodb%' "
+          . "   OR event_name LIKE 'wait/io/file/innodb/innodb_data_file%'" );
+    foreach my $row (@wait_rows) {
+        my ( $ev, $cnt, $lat ) = split /\t/, $row;
+        if ( defined $ev ) {
+            $pfs_waits{$ev} = {
+                count      => $cnt // 0,
+                latency_ms => $lat // 0,
+            };
         }
-        if (@pfs_findings) {
-            $result{'PFSStageProfiling'} = \@pfs_findings;
-        }
+    }
+
+    my @pfs_findings = audit_pfs_stage_profiling( \%pfs_stages, \%pfs_waits );
+    foreach my $f (@pfs_findings) {
+        badprint $f->{message};
+        push @generalrec, $f->{recommendation};
+    }
+    if (@pfs_findings) {
+        $result{'PFSStageProfiling'} = \@pfs_findings;
+    }
 }
 
 sub mysql_pfs_sys_user_metrics {
+
     # Top user per connection
     subheaderprint "Performance schema: Top 5 user per connection";
     my $nbL = 1;
@@ -11024,8 +11023,9 @@ sub mysql_pfs_sys_user_metrics {
 }
 
 sub mysql_pfs_sys_host_metrics {
-    my ( $sys_db_filter_db ) = @_;
+    my ($sys_db_filter_db) = @_;
     my $nbL = 1;
+
     # Top host per connection
     subheaderprint "Performance schema: Top 5 host per connection";
     $nbL = 1;
@@ -11165,6 +11165,7 @@ sub mysql_pfs_sys_host_metrics {
 
 sub mysql_pfs_io_and_stages {
     my $nbL = 1;
+
     # Top IO type order by total io
     subheaderprint "Performance schema: Top IO type order by total io";
     $nbL = 1;
@@ -11259,7 +11260,7 @@ sub mysql_pfs_io_and_stages {
 }
 
 sub mysql_pfs_innodb_and_threads {
-    my ( $sys_db_filter_os ) = @_;
+    my ($sys_db_filter_os) = @_;
     my $nbL = 1;
     subheaderprint "Performance schema: Top 5 host per table scans";
     $nbL = 1;
@@ -11353,8 +11354,9 @@ sub mysql_pfs_innodb_and_threads {
 }
 
 sub mysql_pfs_statements {
-    my ( $sys_db_filter_db ) = @_;
+    my ($sys_db_filter_db) = @_;
     my $nbL = 1;
+
     # High Cost SQL statements
     subheaderprint "Performance schema: Top 15 Most latency statements";
     $nbL = 1;
@@ -11493,8 +11495,9 @@ sub mysql_pfs_statements {
 }
 
 sub mysql_pfs_unused_and_full_scans {
-    my ( $sys_db_filter_os ) = @_;
+    my ($sys_db_filter_os) = @_;
     my $nbL = 1;
+
     # Unused Indexes
     subheaderprint "Performance schema: Unused indexes";
     $nbL = 1;
@@ -11721,6 +11724,7 @@ sub mysql_pfs_file_and_wait_io {
 sub mysql_pfs_index_and_table_latency {
     my ( $sys_db_filter_ts, $sys_db_filter_os ) = @_;
     my $nbL = 1;
+
     #schema_index_statistics
     # TOP 15 most read index
     subheaderprint "Performance schema: Top 15 most read indexes";
@@ -12123,7 +12127,7 @@ sub mysql_pfs_buffer_and_query_stats {
 }
 
 sub mysql_pfs_sort_and_temp_queries {
-    my ( $sys_db_filter_db ) = @_;
+    my ($sys_db_filter_db) = @_;
     my $nbL = 1;
     subheaderprint "Performance schema: Top 20 queries with sort";
     $nbL = 1;
@@ -12577,7 +12581,7 @@ sub mariadb_xtradb {
     infoprint "XtraDB is enabled.";
     infoprint "Note that MariaDB 10.2 makes use of InnoDB, not XtraDB."
 
-      # Not implemented
+    # Not implemented
 }
 
 # Recommendations for RocksDB
@@ -13976,8 +13980,7 @@ sub mysql_innodb {
         if ( defined $mystat{'Innodb_buffer_pool_pages_free'} ) {
             infoprint " +-- InnoDB Buffer Free: "
               . hr_bytes(
-                $mystat{'Innodb_buffer_pool_pages_free'} * $bp_page_size )
-              . "";
+                $mystat{'Innodb_buffer_pool_pages_free'} * $bp_page_size ) . "";
         }
         if ( defined $mystat{'Innodb_buffer_pool_pages_total'} ) {
             my $bp_pages_free = $mystat{'Innodb_buffer_pool_pages_free'} // 0;
@@ -14312,17 +14315,15 @@ sub mysql_innodb {
     }
 
     # InnoDB Used Buffer Pool Size vs CHUNK size
-    if (
-           is_mariadb()
+    if (    is_mariadb()
         and mysql_version_ge( 10, 8 )
         and defined( $myvar{'innodb_buffer_pool_chunk_size'} )
-        and $myvar{'innodb_buffer_pool_chunk_size'} == 0
-      )
+        and $myvar{'innodb_buffer_pool_chunk_size'} == 0 )
     {
         infoprint
 "innodb_buffer_pool_chunk_size is set to 'autosize' (0) in MariaDB >= 10.8. Skipping chunk size checks.";
     }
-    elsif (!defined( $myvar{'innodb_buffer_pool_chunk_size'} )
+    elsif ( !defined( $myvar{'innodb_buffer_pool_chunk_size'} )
         || $myvar{'innodb_buffer_pool_chunk_size'} == 0
         || !defined( $myvar{'innodb_buffer_pool_size'} )
         || $myvar{'innodb_buffer_pool_size'} == 0
@@ -14418,7 +14419,7 @@ sub mysql_innodb {
         infoprint
 "InnoDB Write Log efficiency: metrics are not reliable (writes > write requests)";
     }
-    elsif (defined $mycalc{'pct_write_efficiency'}
+    elsif ( defined $mycalc{'pct_write_efficiency'}
         && $mycalc{'pct_write_efficiency'} < 90
         && defined $mystat{'Innodb_log_waits'}
         && $mystat{'Innodb_log_waits'} > 0 )
@@ -16510,14 +16511,17 @@ sub _write_outputfile_payload {
 
 my %AGENT_FINDING_META = (
     'innodb_buffer_pool_size' => {
-        id               => 'innodb_buffer_pool_size_adjust',
-        topic            => 'Performance',
-        description      => 'InnoDB buffer pool size is under-allocated for the current workload.',
+        id          => 'innodb_buffer_pool_size_adjust',
+        topic       => 'Performance',
+        description =>
+'InnoDB buffer pool size is under-allocated for the current workload.',
         impact_score     => 9,
         risk_level       => 'Medium',
-        risk_description => 'Increases memory consumption. Ensure sufficient OS-free RAM to prevent OOM swapping.',
+        risk_description =>
+'Increases memory consumption. Ensure sufficient OS-free RAM to prevent OOM swapping.',
         requires_restart => 0,
-        expected_outcome => 'Reduces disk I/O and increases query cache read hits.',
+        expected_outcome =>
+          'Reduces disk I/O and increases query cache read hits.',
     },
     'performance_schema' => {
         id               => 'performance_schema_enable',
@@ -16525,39 +16529,49 @@ my %AGENT_FINDING_META = (
         description      => 'Performance Schema is disabled.',
         impact_score     => 8,
         risk_level       => 'Medium',
-        risk_description => 'Enabling Performance Schema requires memory allocation and a database restart.',
+        risk_description =>
+'Enabling Performance Schema requires memory allocation and a database restart.',
         requires_restart => 1,
-        expected_outcome => 'Enables query performance diagnostics, lock profiling, and telemetry.',
+        expected_outcome =>
+'Enables query performance diagnostics, lock profiling, and telemetry.',
     },
     'skip-name-resolve' => {
-        id               => 'skip_name_resolve_enable',
-        topic            => 'Security',
-        description      => 'Database is performing DNS resolution for client connections.',
+        id          => 'skip_name_resolve_enable',
+        topic       => 'Security',
+        description =>
+          'Database is performing DNS resolution for client connections.',
         impact_score     => 7,
         risk_level       => 'Medium',
-        risk_description => 'Ensure all accounts are configured to connect using IP addresses or wildcard domains before enabling.',
+        risk_description =>
+'Ensure all accounts are configured to connect using IP addresses or wildcard domains before enabling.',
         requires_restart => 1,
-        expected_outcome => 'Eliminates connection latency overhead caused by DNS name lookups.',
+        expected_outcome =>
+          'Eliminates connection latency overhead caused by DNS name lookups.',
     },
     'skip_name_resolve' => {
-        id               => 'skip_name_resolve_enable',
-        topic            => 'Security',
-        description      => 'Database is performing DNS resolution for client connections.',
+        id          => 'skip_name_resolve_enable',
+        topic       => 'Security',
+        description =>
+          'Database is performing DNS resolution for client connections.',
         impact_score     => 7,
         risk_level       => 'Medium',
-        risk_description => 'Ensure all accounts are configured to connect using IP addresses or wildcard domains before enabling.',
+        risk_description =>
+'Ensure all accounts are configured to connect using IP addresses or wildcard domains before enabling.',
         requires_restart => 1,
-        expected_outcome => 'Eliminates connection latency overhead caused by DNS name lookups.',
+        expected_outcome =>
+          'Eliminates connection latency overhead caused by DNS name lookups.',
     },
     'innodb_file_per_table' => {
-        id               => 'innodb_file_per_table_enable',
-        topic            => 'Performance',
-        description      => 'InnoDB is storing tables in the system tablespace.',
-        impact_score     => 8,
-        risk_level       => 'Low',
-        risk_description => 'Only affects newly created tables. Reclaiming space from existing tables requires OPTIMIZE TABLE.',
+        id           => 'innodb_file_per_table_enable',
+        topic        => 'Performance',
+        description  => 'InnoDB is storing tables in the system tablespace.',
+        impact_score => 8,
+        risk_level   => 'Low',
+        risk_description =>
+'Only affects newly created tables. Reclaiming space from existing tables requires OPTIMIZE TABLE.',
         requires_restart => 1,
-        expected_outcome => 'Allows individual tablespaces to be reclaimed upon dropping or truncating tables.',
+        expected_outcome =>
+'Allows individual tablespaces to be reclaimed upon dropping or truncating tables.',
     },
     'innodb_log_file_size' => {
         id               => 'innodb_log_file_size_adjust',
@@ -16565,7 +16579,8 @@ my %AGENT_FINDING_META = (
         description      => 'InnoDB redo log file size is misconfigured.',
         impact_score     => 8,
         risk_level       => 'High',
-        risk_description => 'Changing InnoDB log file size requires a clean shutdown and database restart.',
+        risk_description =>
+'Changing InnoDB log file size requires a clean shutdown and database restart.',
         requires_restart => 1,
         expected_outcome => 'Optimizes InnoDB redo logging throughput.',
     },
@@ -16575,17 +16590,20 @@ my %AGENT_FINDING_META = (
         description      => 'InnoDB buffer pool instances is misconfigured.',
         impact_score     => 7,
         risk_level       => 'Medium',
-        risk_description => 'Modifying buffer pool instances requires a database restart.',
+        risk_description =>
+          'Modifying buffer pool instances requires a database restart.',
         requires_restart => 1,
         expected_outcome => 'Reduces buffer pool mutex contention.',
     },
     'lower_case_table_names' => {
-        id               => 'lower_case_table_names_adjust',
-        topic            => 'Reliability',
-        description      => 'lower_case_table_names must be configured before server initialization.',
+        id          => 'lower_case_table_names_adjust',
+        topic       => 'Reliability',
+        description =>
+'lower_case_table_names must be configured before server initialization.',
         impact_score     => 7,
         risk_level       => 'High',
-        risk_description => 'lower_case_table_names can only be configured at server startup and requires restart.',
+        risk_description =>
+'lower_case_table_names can only be configured at server startup and requires restart.',
         requires_restart => 1,
         expected_outcome => 'Sets consistent table name case sensitivity.',
     },
@@ -16595,29 +16613,35 @@ my %AGENT_FINDING_META = (
         description      => 'Slow query log threshold is set too high.',
         impact_score     => 6,
         risk_level       => 'Low',
-        risk_description => 'Might slightly increase disk write I/O if logging many queries.',
+        risk_description =>
+          'Might slightly increase disk write I/O if logging many queries.',
         requires_restart => 0,
         expected_outcome => 'Captures fine-grained slow queries for profiling.',
     },
     'query_cache_size' => {
-        id               => 'query_cache_size_disable',
-        topic            => 'Performance',
-        description      => 'Query Cache is enabled on a high-concurrency database, causing mutex contention.',
+        id          => 'query_cache_size_disable',
+        topic       => 'Performance',
+        description =>
+'Query Cache is enabled on a high-concurrency database, causing mutex contention.',
         impact_score     => 8,
         risk_level       => 'Low',
-        risk_description => 'Disables simple query result caching which could increase read latency on low-concurrency read-heavy tables.',
+        risk_description =>
+'Disables simple query result caching which could increase read latency on low-concurrency read-heavy tables.',
         requires_restart => 0,
-        expected_outcome => 'Reduces query cache mutex contention and locking overhead.',
+        expected_outcome =>
+          'Reduces query cache mutex contention and locking overhead.',
     },
     'max_connections' => {
-        id               => 'max_connections_adjust',
-        topic            => 'Reliability',
-        description      => 'Maximum connections limit is set too high or too low.',
-        impact_score     => 7,
-        risk_level       => 'Medium',
-        risk_description => 'High limits increase potential memory consumption under peak loads.',
+        id           => 'max_connections_adjust',
+        topic        => 'Reliability',
+        description  => 'Maximum connections limit is set too high or too low.',
+        impact_score => 7,
+        risk_level   => 'Medium',
+        risk_description =>
+          'High limits increase potential memory consumption under peak loads.',
         requires_restart => 0,
-        expected_outcome => 'Prevents running out of connections or protects against OOM spikes.',
+        expected_outcome =>
+          'Prevents running out of connections or protects against OOM spikes.',
     },
 );
 
@@ -16631,7 +16655,8 @@ sub _agent_finding_metadata {
         description      => "Variable $var_name is misconfigured.",
         impact_score     => 5,
         risk_level       => 'Low',
-        risk_description => 'Review the variable description and potential memory impact before applying.',
+        risk_description =>
+'Review the variable description and potential memory impact before applying.',
         requires_restart => 0,
         expected_outcome => "Optimizes the $var_name configuration parameters.",
     };
@@ -16771,9 +16796,8 @@ sub _build_html_report_context {
         $opt{'reportfile'} = 'mysqltuner.html';
     }
 
-    my $score = $mycalc{'WeightedHealthScore'} // $result{'HealthScore'}
-      // 0;
-    my $details = $result{'HealthScoreDetails'} // {};
+    my $score   = $mycalc{'WeightedHealthScore'} // $result{'HealthScore'} // 0;
+    my $details = $result{'HealthScoreDetails'}  // {};
     my $perf_score =
       ( $details->{'perf_bp'}     // 5 ) +
       ( $details->{'perf_temp'}   // 5 ) +
@@ -16821,26 +16845,26 @@ sub _build_html_report_context {
 /(replica|sla[v]e|gtid|replication|binlog|relay|flow control|group_replication|router|quorum)/i
       } @generalrec;
 
-    my $general_rec_html = _render_html_rec_list(
-        \@generalrec, 'text-blue-400', 'No general recommendations.', 0 );
-    my $adjvars_html = _render_html_rec_list(
-        \@adjvars, 'text-amber-400', 'No variable adjustments required.', 1 );
-    my $modeling_html = _render_html_rec_list(
-        \@modeling, 'text-cyan-400', 'No database modeling findings.', 0 );
-    my $secrec_html = _render_html_rec_list(
-        \@sec_recs, 'text-rose-400', 'No security concerns identified.', 0 );
-    my $sysrec_html = _render_html_rec_list(
-        \@sys_recs, 'text-emerald-400',
+    my $general_rec_html = _render_html_rec_list( \@generalrec, 'text-blue-400',
+        'No general recommendations.', 0 );
+    my $adjvars_html = _render_html_rec_list( \@adjvars, 'text-amber-400',
+        'No variable adjustments required.', 1 );
+    my $modeling_html = _render_html_rec_list( \@modeling, 'text-cyan-400',
+        'No database modeling findings.', 0 );
+    my $secrec_html = _render_html_rec_list( \@sec_recs, 'text-rose-400',
+        'No security concerns identified.', 0 );
+    my $sysrec_html = _render_html_rec_list( \@sys_recs, 'text-emerald-400',
         'No OS or system modifications suggested.', 0 );
-    my $connections_rec_html = _render_html_rec_list(
-        \@conn_recs, 'text-blue-400',
+    my $connections_rec_html =
+      _render_html_rec_list( \@conn_recs, 'text-blue-400',
         'No connection or network recommendations.', 0 );
-    my $performance_rec_html = _render_html_rec_list(
-        \@perf_recs, 'text-amber-400',
+    my $performance_rec_html =
+      _render_html_rec_list( \@perf_recs, 'text-amber-400',
         'No query or performance recommendations.', 0 );
-    my $replication_rec_html = _render_html_rec_list(
-        \@repl_recs, 'text-emerald-400',
+    my $replication_rec_html =
+      _render_html_rec_list( \@repl_recs, 'text-emerald-400',
         'No replication recommendations.', 0 );
+
     # Build raw output HTML
     my $raw_output_html =
       join( "\n", map { escape_html($_) } @raw_output_lines );
@@ -16981,8 +17005,7 @@ sub _build_html_report_context {
     my $unused_index_count =
       grep { ref($_) eq 'HASH' && $_->{type} eq 'unused_index' } @modeling;
     my $redundant_index_count =
-      grep { ref($_) eq 'HASH' && $_->{type} eq 'redundant_index' }
-      @modeling;
+      grep { ref($_) eq 'HASH' && $_->{type} eq 'redundant_index' } @modeling;
 
     # InnoDB Page stats & capacity Calculations
     my $bp_pages_total = $mystat{'Innodb_buffer_pool_pages_total'} // 0;
@@ -17032,8 +17055,8 @@ sub _build_html_report_context {
         my $expected_size = int( $myvar{'innodb_buffer_pool_chunk_size'} ) *
           int( $myvar{'innodb_buffer_pool_instances'} );
         my $is_aligned = (
-            int( $myvar{'innodb_buffer_pool_size'} // 0 )
-              % $expected_size == 0 );
+            int( $myvar{'innodb_buffer_pool_size'} // 0 ) % $expected_size ==
+              0 );
         my $align_status =
           $is_aligned
           ? "<span class='text-emerald-400 font-bold'>Aligned</span>"
@@ -17075,12 +17098,9 @@ sub _build_html_report_context {
         my $i_size = $info->{'Index Size'} // 0;
         my $t_size = $info->{'Total Size'} // 0;
 
-        my $d_size_str =
-          ( $d_size =~ /^\d+$/ ) ? hr_bytes($d_size) : $d_size;
-        my $i_size_str =
-          ( $i_size =~ /^\d+$/ ) ? hr_bytes($i_size) : $i_size;
-        my $t_size_str =
-          ( $t_size =~ /^\d+$/ ) ? hr_bytes($t_size) : $t_size;
+        my $d_size_str = ( $d_size =~ /^\d+$/ ) ? hr_bytes($d_size) : $d_size;
+        my $i_size_str = ( $i_size =~ /^\d+$/ ) ? hr_bytes($i_size) : $i_size;
+        my $t_size_str = ( $t_size =~ /^\d+$/ ) ? hr_bytes($t_size) : $t_size;
 
         $db_table_html .=
           sprintf( "<tr class='border-b border-slate-800/40'>"
@@ -17103,9 +17123,7 @@ sub _build_html_report_context {
     if ( exists $result{'Tables'}{'Fragmented tables'}
         && scalar @{ $result{'Tables'}{'Fragmented tables'} } > 0 )
     {
-        foreach
-          my $table_line ( @{ $result{'Tables'}{'Fragmented tables'} } )
-        {
+        foreach my $table_line ( @{ $result{'Tables'}{'Fragmented tables'} } ) {
             my ( $table_schema, $table_name, $engine, $data_free ) =
               split /\t/msx, $table_line;
             my $free_mb  = $data_free / 1024 / 1024;
@@ -17220,10 +17238,10 @@ sub _build_html_report_context {
       _render_html_top_findings( 'Replication & HA', \@replication_top );
     my $model_findings_html =
       _render_html_top_findings( 'SQL Modeling', \@modeling_top );
+
     # Throughput Efficiency Index
-    my $tei_qps   = $result{'ThroughputEfficiency'}{'QPS'} // 0.0;
-    my $tei_reads = $result{'ThroughputEfficiency'}{'LogicalReadsSec'}
-      // 0.0;
+    my $tei_qps   = $result{'ThroughputEfficiency'}{'QPS'}             // 0.0;
+    my $tei_reads = $result{'ThroughputEfficiency'}{'LogicalReadsSec'} // 0.0;
     my $tei_index = $result{'ThroughputEfficiency'}{'Index'} // 0.00000;
 
     # Resource Saturation Heatmap
@@ -17302,198 +17320,198 @@ HTML
     my $res_width  = int( $res_score * 100 / 30 );
 
     return {
-        'score' => $score,
-        'details' => $details,
-        'perf_score' => $perf_score,
-        'sec_score' => $sec_score,
-        'res_score' => $res_score,
-        'report_host' => $report_host,
-        'report_port' => $report_port,
-        'general_rec_html' => $general_rec_html,
-        'adjvars_html' => $adjvars_html,
-        'modeling_html' => $modeling_html,
-        'secrec_html' => $secrec_html,
-        'sysrec_html' => $sysrec_html,
-        'connections_rec_html' => $connections_rec_html,
-        'performance_rec_html' => $performance_rec_html,
-        'replication_rec_html' => $replication_rec_html,
-        'raw_output_html' => $raw_output_html,
-        'kpi_gen' => $kpi_gen,
-        'kpi_stor' => $kpi_stor,
-        'kpi_sec' => $kpi_sec,
-        'kpi_repl' => $kpi_repl,
-        'kpi_mode' => $kpi_mode,
-        'json_myvar' => $json_myvar,
-        'json_mystat' => $json_mystat,
-        'json_mycalc' => $json_mycalc,
-        'json_general' => $json_general,
-        'json_adjvars' => $json_adjvars,
-        'json_secrec' => $json_secrec,
-        'json_sysrec' => $json_sysrec,
-        'json_modeling' => $json_modeling,
-        'bp_reads' => $bp_reads,
-        'bp_reqs' => $bp_reqs,
-        'bp_hit_pct' => $bp_hit_pct,
-        'threads_created' => $threads_created,
-        'connections' => $connections,
-        'thread_cache_hit_pct' => $thread_cache_hit_pct,
-        'tmp_disk' => $tmp_disk,
-        'tmp_total' => $tmp_total,
-        'tmp_mem_pct' => $tmp_mem_pct,
-        'tmp_disk_pct' => $tmp_disk_pct,
-        'db_count' => $db_count,
-        'total_tables' => $total_tables,
-        'engines_table_html' => $engines_table_html,
-        'engines_status_html' => $engines_status_html,
-        'frg_count' => $frg_count,
-        'no_pk_count' => $no_pk_count,
-        'unused_index_count' => $unused_index_count,
-        'redundant_index_count' => $redundant_index_count,
-        'bp_pages_total' => $bp_pages_total,
-        'bp_pages_free' => $bp_pages_free,
-        'bp_pages_used' => $bp_pages_used,
-        'bp_page_size' => $bp_page_size,
-        'bp_total_bytes' => $bp_total_bytes,
-        'bp_free_bytes' => $bp_free_bytes,
-        'bp_used_bytes' => $bp_used_bytes,
-        'innodb_log_info_html' => $innodb_log_info_html,
-        'chunk_align_html' => $chunk_align_html,
+        'score'                  => $score,
+        'details'                => $details,
+        'perf_score'             => $perf_score,
+        'sec_score'              => $sec_score,
+        'res_score'              => $res_score,
+        'report_host'            => $report_host,
+        'report_port'            => $report_port,
+        'general_rec_html'       => $general_rec_html,
+        'adjvars_html'           => $adjvars_html,
+        'modeling_html'          => $modeling_html,
+        'secrec_html'            => $secrec_html,
+        'sysrec_html'            => $sysrec_html,
+        'connections_rec_html'   => $connections_rec_html,
+        'performance_rec_html'   => $performance_rec_html,
+        'replication_rec_html'   => $replication_rec_html,
+        'raw_output_html'        => $raw_output_html,
+        'kpi_gen'                => $kpi_gen,
+        'kpi_stor'               => $kpi_stor,
+        'kpi_sec'                => $kpi_sec,
+        'kpi_repl'               => $kpi_repl,
+        'kpi_mode'               => $kpi_mode,
+        'json_myvar'             => $json_myvar,
+        'json_mystat'            => $json_mystat,
+        'json_mycalc'            => $json_mycalc,
+        'json_general'           => $json_general,
+        'json_adjvars'           => $json_adjvars,
+        'json_secrec'            => $json_secrec,
+        'json_sysrec'            => $json_sysrec,
+        'json_modeling'          => $json_modeling,
+        'bp_reads'               => $bp_reads,
+        'bp_reqs'                => $bp_reqs,
+        'bp_hit_pct'             => $bp_hit_pct,
+        'threads_created'        => $threads_created,
+        'connections'            => $connections,
+        'thread_cache_hit_pct'   => $thread_cache_hit_pct,
+        'tmp_disk'               => $tmp_disk,
+        'tmp_total'              => $tmp_total,
+        'tmp_mem_pct'            => $tmp_mem_pct,
+        'tmp_disk_pct'           => $tmp_disk_pct,
+        'db_count'               => $db_count,
+        'total_tables'           => $total_tables,
+        'engines_table_html'     => $engines_table_html,
+        'engines_status_html'    => $engines_status_html,
+        'frg_count'              => $frg_count,
+        'no_pk_count'            => $no_pk_count,
+        'unused_index_count'     => $unused_index_count,
+        'redundant_index_count'  => $redundant_index_count,
+        'bp_pages_total'         => $bp_pages_total,
+        'bp_pages_free'          => $bp_pages_free,
+        'bp_pages_used'          => $bp_pages_used,
+        'bp_page_size'           => $bp_page_size,
+        'bp_total_bytes'         => $bp_total_bytes,
+        'bp_free_bytes'          => $bp_free_bytes,
+        'bp_used_bytes'          => $bp_used_bytes,
+        'innodb_log_info_html'   => $innodb_log_info_html,
+        'chunk_align_html'       => $chunk_align_html,
         'innodb_write_rate_html' => $innodb_write_rate_html,
-        'innodb_os_log_written' => $innodb_os_log_written,
-        'uptime' => $uptime,
-        'db_table_html' => $db_table_html,
+        'innodb_os_log_written'  => $innodb_os_log_written,
+        'uptime'                 => $uptime,
+        'db_table_html'          => $db_table_html,
         'fragmented_tables_html' => $fragmented_tables_html,
-        'no_pk_tables_html' => $no_pk_tables_html,
+        'no_pk_tables_html'      => $no_pk_tables_html,
         'redundant_indexes_html' => $redundant_indexes_html,
-        'unused_indexes_html' => $unused_indexes_html,
-        'gen_findings_html' => $gen_findings_html,
-        'store_findings_html' => $store_findings_html,
-        'sec_findings_html' => $sec_findings_html,
-        'repl_findings_html' => $repl_findings_html,
-        'model_findings_html' => $model_findings_html,
-        'tei_qps' => $tei_qps,
-        'tei_reads' => $tei_reads,
-        'tei_index' => $tei_index,
-        'sat_cpu' => $sat_cpu,
-        'sat_mem' => $sat_mem,
-        'sat_conn' => $sat_conn,
-        'sat_io' => $sat_io,
-        'cpu_color' => $cpu_color,
-        'mem_color' => $mem_color,
-        'conn_color' => $conn_color,
-        'io_color' => $io_color,
+        'unused_indexes_html'    => $unused_indexes_html,
+        'gen_findings_html'      => $gen_findings_html,
+        'store_findings_html'    => $store_findings_html,
+        'sec_findings_html'      => $sec_findings_html,
+        'repl_findings_html'     => $repl_findings_html,
+        'model_findings_html'    => $model_findings_html,
+        'tei_qps'                => $tei_qps,
+        'tei_reads'              => $tei_reads,
+        'tei_index'              => $tei_index,
+        'sat_cpu'                => $sat_cpu,
+        'sat_mem'                => $sat_mem,
+        'sat_conn'               => $sat_conn,
+        'sat_io'                 => $sat_io,
+        'cpu_color'              => $cpu_color,
+        'mem_color'              => $mem_color,
+        'conn_color'             => $conn_color,
+        'io_color'               => $io_color,
         'historical_deltas_html' => $historical_deltas_html,
-        'score_color_class' => $score_color_class,
-        'score_bg_class' => $score_bg_class,
-        'timestamp' => $timestamp,
-        'db_ver' => $db_ver,
-        'db_comment' => $db_comment,
-        'json_meta' => $json_meta,
-        'circle_offset' => $circle_offset,
-        'badge_text' => $badge_text,
-        'perf_width' => $perf_width,
-        'sec_width' => $sec_width,
-        'res_width' => $res_width,
+        'score_color_class'      => $score_color_class,
+        'score_bg_class'         => $score_bg_class,
+        'timestamp'              => $timestamp,
+        'db_ver'                 => $db_ver,
+        'db_comment'             => $db_comment,
+        'json_meta'              => $json_meta,
+        'circle_offset'          => $circle_offset,
+        'badge_text'             => $badge_text,
+        'perf_width'             => $perf_width,
+        'sec_width'              => $sec_width,
+        'res_width'              => $res_width,
     };
 }
 
 sub _render_html_report_document {
-    my ($ctx) = @_;
-    my $score = $ctx->{'score'};
-    my $details = $ctx->{'details'};
-    my $perf_score = $ctx->{'perf_score'};
-    my $sec_score = $ctx->{'sec_score'};
-    my $res_score = $ctx->{'res_score'};
-    my $report_host = $ctx->{'report_host'};
-    my $report_port = $ctx->{'report_port'};
-    my $general_rec_html = $ctx->{'general_rec_html'};
-    my $adjvars_html = $ctx->{'adjvars_html'};
-    my $modeling_html = $ctx->{'modeling_html'};
-    my $secrec_html = $ctx->{'secrec_html'};
-    my $sysrec_html = $ctx->{'sysrec_html'};
-    my $connections_rec_html = $ctx->{'connections_rec_html'};
-    my $performance_rec_html = $ctx->{'performance_rec_html'};
-    my $replication_rec_html = $ctx->{'replication_rec_html'};
-    my $raw_output_html = $ctx->{'raw_output_html'};
-    my $kpi_gen = $ctx->{'kpi_gen'};
-    my $kpi_stor = $ctx->{'kpi_stor'};
-    my $kpi_sec = $ctx->{'kpi_sec'};
-    my $kpi_repl = $ctx->{'kpi_repl'};
-    my $kpi_mode = $ctx->{'kpi_mode'};
-    my $json_myvar = $ctx->{'json_myvar'};
-    my $json_mystat = $ctx->{'json_mystat'};
-    my $json_mycalc = $ctx->{'json_mycalc'};
-    my $json_general = $ctx->{'json_general'};
-    my $json_adjvars = $ctx->{'json_adjvars'};
-    my $json_secrec = $ctx->{'json_secrec'};
-    my $json_sysrec = $ctx->{'json_sysrec'};
-    my $json_modeling = $ctx->{'json_modeling'};
-    my $bp_reads = $ctx->{'bp_reads'};
-    my $bp_reqs = $ctx->{'bp_reqs'};
-    my $bp_hit_pct = $ctx->{'bp_hit_pct'};
-    my $threads_created = $ctx->{'threads_created'};
-    my $connections = $ctx->{'connections'};
-    my $thread_cache_hit_pct = $ctx->{'thread_cache_hit_pct'};
-    my $tmp_disk = $ctx->{'tmp_disk'};
-    my $tmp_total = $ctx->{'tmp_total'};
-    my $tmp_mem_pct = $ctx->{'tmp_mem_pct'};
-    my $tmp_disk_pct = $ctx->{'tmp_disk_pct'};
-    my $db_count = $ctx->{'db_count'};
-    my $total_tables = $ctx->{'total_tables'};
-    my $engines_table_html = $ctx->{'engines_table_html'};
-    my $engines_status_html = $ctx->{'engines_status_html'};
-    my $frg_count = $ctx->{'frg_count'};
-    my $no_pk_count = $ctx->{'no_pk_count'};
-    my $unused_index_count = $ctx->{'unused_index_count'};
-    my $redundant_index_count = $ctx->{'redundant_index_count'};
-    my $bp_pages_total = $ctx->{'bp_pages_total'};
-    my $bp_pages_free = $ctx->{'bp_pages_free'};
-    my $bp_pages_used = $ctx->{'bp_pages_used'};
-    my $bp_page_size = $ctx->{'bp_page_size'};
-    my $bp_total_bytes = $ctx->{'bp_total_bytes'};
-    my $bp_free_bytes = $ctx->{'bp_free_bytes'};
-    my $bp_used_bytes = $ctx->{'bp_used_bytes'};
-    my $innodb_log_info_html = $ctx->{'innodb_log_info_html'};
-    my $chunk_align_html = $ctx->{'chunk_align_html'};
+    my ($ctx)                  = @_;
+    my $score                  = $ctx->{'score'};
+    my $details                = $ctx->{'details'};
+    my $perf_score             = $ctx->{'perf_score'};
+    my $sec_score              = $ctx->{'sec_score'};
+    my $res_score              = $ctx->{'res_score'};
+    my $report_host            = $ctx->{'report_host'};
+    my $report_port            = $ctx->{'report_port'};
+    my $general_rec_html       = $ctx->{'general_rec_html'};
+    my $adjvars_html           = $ctx->{'adjvars_html'};
+    my $modeling_html          = $ctx->{'modeling_html'};
+    my $secrec_html            = $ctx->{'secrec_html'};
+    my $sysrec_html            = $ctx->{'sysrec_html'};
+    my $connections_rec_html   = $ctx->{'connections_rec_html'};
+    my $performance_rec_html   = $ctx->{'performance_rec_html'};
+    my $replication_rec_html   = $ctx->{'replication_rec_html'};
+    my $raw_output_html        = $ctx->{'raw_output_html'};
+    my $kpi_gen                = $ctx->{'kpi_gen'};
+    my $kpi_stor               = $ctx->{'kpi_stor'};
+    my $kpi_sec                = $ctx->{'kpi_sec'};
+    my $kpi_repl               = $ctx->{'kpi_repl'};
+    my $kpi_mode               = $ctx->{'kpi_mode'};
+    my $json_myvar             = $ctx->{'json_myvar'};
+    my $json_mystat            = $ctx->{'json_mystat'};
+    my $json_mycalc            = $ctx->{'json_mycalc'};
+    my $json_general           = $ctx->{'json_general'};
+    my $json_adjvars           = $ctx->{'json_adjvars'};
+    my $json_secrec            = $ctx->{'json_secrec'};
+    my $json_sysrec            = $ctx->{'json_sysrec'};
+    my $json_modeling          = $ctx->{'json_modeling'};
+    my $bp_reads               = $ctx->{'bp_reads'};
+    my $bp_reqs                = $ctx->{'bp_reqs'};
+    my $bp_hit_pct             = $ctx->{'bp_hit_pct'};
+    my $threads_created        = $ctx->{'threads_created'};
+    my $connections            = $ctx->{'connections'};
+    my $thread_cache_hit_pct   = $ctx->{'thread_cache_hit_pct'};
+    my $tmp_disk               = $ctx->{'tmp_disk'};
+    my $tmp_total              = $ctx->{'tmp_total'};
+    my $tmp_mem_pct            = $ctx->{'tmp_mem_pct'};
+    my $tmp_disk_pct           = $ctx->{'tmp_disk_pct'};
+    my $db_count               = $ctx->{'db_count'};
+    my $total_tables           = $ctx->{'total_tables'};
+    my $engines_table_html     = $ctx->{'engines_table_html'};
+    my $engines_status_html    = $ctx->{'engines_status_html'};
+    my $frg_count              = $ctx->{'frg_count'};
+    my $no_pk_count            = $ctx->{'no_pk_count'};
+    my $unused_index_count     = $ctx->{'unused_index_count'};
+    my $redundant_index_count  = $ctx->{'redundant_index_count'};
+    my $bp_pages_total         = $ctx->{'bp_pages_total'};
+    my $bp_pages_free          = $ctx->{'bp_pages_free'};
+    my $bp_pages_used          = $ctx->{'bp_pages_used'};
+    my $bp_page_size           = $ctx->{'bp_page_size'};
+    my $bp_total_bytes         = $ctx->{'bp_total_bytes'};
+    my $bp_free_bytes          = $ctx->{'bp_free_bytes'};
+    my $bp_used_bytes          = $ctx->{'bp_used_bytes'};
+    my $innodb_log_info_html   = $ctx->{'innodb_log_info_html'};
+    my $chunk_align_html       = $ctx->{'chunk_align_html'};
     my $innodb_write_rate_html = $ctx->{'innodb_write_rate_html'};
-    my $innodb_os_log_written = $ctx->{'innodb_os_log_written'};
-    my $uptime = $ctx->{'uptime'};
-    my $db_table_html = $ctx->{'db_table_html'};
+    my $innodb_os_log_written  = $ctx->{'innodb_os_log_written'};
+    my $uptime                 = $ctx->{'uptime'};
+    my $db_table_html          = $ctx->{'db_table_html'};
     my $fragmented_tables_html = $ctx->{'fragmented_tables_html'};
-    my $no_pk_tables_html = $ctx->{'no_pk_tables_html'};
+    my $no_pk_tables_html      = $ctx->{'no_pk_tables_html'};
     my $redundant_indexes_html = $ctx->{'redundant_indexes_html'};
-    my $unused_indexes_html = $ctx->{'unused_indexes_html'};
-    my $gen_findings_html = $ctx->{'gen_findings_html'};
-    my $store_findings_html = $ctx->{'store_findings_html'};
-    my $sec_findings_html = $ctx->{'sec_findings_html'};
-    my $repl_findings_html = $ctx->{'repl_findings_html'};
-    my $model_findings_html = $ctx->{'model_findings_html'};
-    my $tei_qps = $ctx->{'tei_qps'};
-    my $tei_reads = $ctx->{'tei_reads'};
-    my $tei_index = $ctx->{'tei_index'};
-    my $sat_cpu = $ctx->{'sat_cpu'};
-    my $sat_mem = $ctx->{'sat_mem'};
-    my $sat_conn = $ctx->{'sat_conn'};
-    my $sat_io = $ctx->{'sat_io'};
-    my $cpu_color = $ctx->{'cpu_color'};
-    my $mem_color = $ctx->{'mem_color'};
-    my $conn_color = $ctx->{'conn_color'};
-    my $io_color = $ctx->{'io_color'};
+    my $unused_indexes_html    = $ctx->{'unused_indexes_html'};
+    my $gen_findings_html      = $ctx->{'gen_findings_html'};
+    my $store_findings_html    = $ctx->{'store_findings_html'};
+    my $sec_findings_html      = $ctx->{'sec_findings_html'};
+    my $repl_findings_html     = $ctx->{'repl_findings_html'};
+    my $model_findings_html    = $ctx->{'model_findings_html'};
+    my $tei_qps                = $ctx->{'tei_qps'};
+    my $tei_reads              = $ctx->{'tei_reads'};
+    my $tei_index              = $ctx->{'tei_index'};
+    my $sat_cpu                = $ctx->{'sat_cpu'};
+    my $sat_mem                = $ctx->{'sat_mem'};
+    my $sat_conn               = $ctx->{'sat_conn'};
+    my $sat_io                 = $ctx->{'sat_io'};
+    my $cpu_color              = $ctx->{'cpu_color'};
+    my $mem_color              = $ctx->{'mem_color'};
+    my $conn_color             = $ctx->{'conn_color'};
+    my $io_color               = $ctx->{'io_color'};
     my $historical_deltas_html = $ctx->{'historical_deltas_html'};
-    my $score_color_class = $ctx->{'score_color_class'};
-    my $score_bg_class = $ctx->{'score_bg_class'};
-    my $timestamp = $ctx->{'timestamp'};
-    my $db_ver = $ctx->{'db_ver'};
-    my $db_comment = $ctx->{'db_comment'};
-    my $json_meta = $ctx->{'json_meta'};
-    my $circle_offset = $ctx->{'circle_offset'};
-    my $badge_text = $ctx->{'badge_text'};
-    my $perf_width = $ctx->{'perf_width'};
-    my $sec_width = $ctx->{'sec_width'};
-    my $res_width = $ctx->{'res_width'};
-    my $report_host_html = escape_html($report_host);
-    my $report_port_html = escape_html($report_port);
-    my $html_content     = <<"HTML";
+    my $score_color_class      = $ctx->{'score_color_class'};
+    my $score_bg_class         = $ctx->{'score_bg_class'};
+    my $timestamp              = $ctx->{'timestamp'};
+    my $db_ver                 = $ctx->{'db_ver'};
+    my $db_comment             = $ctx->{'db_comment'};
+    my $json_meta              = $ctx->{'json_meta'};
+    my $circle_offset          = $ctx->{'circle_offset'};
+    my $badge_text             = $ctx->{'badge_text'};
+    my $perf_width             = $ctx->{'perf_width'};
+    my $sec_width              = $ctx->{'sec_width'};
+    my $res_width              = $ctx->{'res_width'};
+    my $report_host_html       = escape_html($report_host);
+    my $report_port_html       = escape_html($report_port);
+    my $html_content           = <<"HTML";
 <!DOCTYPE html>
 <html lang="en">
 <head>
@@ -18862,7 +18880,8 @@ sub _dump_structured_export {
 
         my $json = JSON::PP->new->allow_nonref->canonical;
         my $payload =
-          $json->utf8(1)->pretty( ( $opt{'prettyjson'} ? 1 : 0 ) )
+          $json->utf8(1)
+          ->pretty( ( $opt{'prettyjson'} ? 1 : 0 ) )
           ->encode($sanitized_res);
         print $payload unless ( $opt{'silent'} );
         _write_outputfile_payload($payload);
@@ -19126,9 +19145,9 @@ sub dump_csv_files {
         my $duration   = $end_time - $start_time;
 
         my $write_ok = eval {
-            ( $sql_file, $is_compressed ) = _write_dump_output(
-                $sql_file, $dump_sql, $opt{'compress-dump'} ? 1 : 0
-            );
+            ( $sql_file, $is_compressed ) =
+              _write_dump_output( $sql_file, $dump_sql,
+                $opt{'compress-dump'} ? 1 : 0 );
             1;
         };
         if ( !$write_ok ) {

@@ -57,20 +57,35 @@ jobs:
 
   # This workflow contains a single job called "build"
   test_help:
+    name: test_help (${{ matrix.vendor }} ${{ matrix.version }})
     strategy:
+      fail-fast: false
       matrix:
-        MYSQL_VERSION: [5.7, 8.0]
+        include:
+          - vendor: MySQL
+            image: mysql
+            version: '8.4'
+            health_command: mysqladmin ping -h 127.0.0.1 -uroot -proot
+          - vendor: MariaDB
+            image: mariadb
+            version: '11.4'
+            health_command: mariadb-admin ping -h 127.0.0.1 -uroot -proot
     # The type of runner that the job will run on
     runs-on: ubuntu-latest
 
     services:
       mysql:
-        image: mysql:${{ matrix.MYSQL_VERSION }}
+        image: ${{ matrix.image }}:${{ matrix.version }}
         env:
           MYSQL_ROOT_PASSWORD: root
+          MARIADB_ROOT_PASSWORD: root
         ports:
           - 3306:3306
-        options: --health-cmd="mysqladmin ping" --health-interval=10s --health-timeout=5s --health-retries=3
+        options: >-
+          --health-cmd="${{ matrix.health_command }}"
+          --health-interval=10s
+          --health-timeout=5s
+          --health-retries=10
 
     # Steps represent a sequence of tasks that will be executed as part of the job
     steps:
@@ -95,21 +110,36 @@ jobs:
           fi
 
   test_with_empty_db:
+    name: test_with_empty_db (${{ matrix.vendor }} ${{ matrix.version }})
     needs: test_help
     strategy:
+      fail-fast: false
       matrix:
-        MYSQL_VERSION: [5.7, 8.0]
+        include:
+          - vendor: MySQL
+            image: mysql
+            version: '8.4'
+            health_command: mysqladmin ping -h 127.0.0.1 -uroot -proot
+          - vendor: MariaDB
+            image: mariadb
+            version: '11.4'
+            health_command: mariadb-admin ping -h 127.0.0.1 -uroot -proot
     # The type of runner that the job will run on
     runs-on: ubuntu-latest
 
     services:
       mysql:
-        image: mysql:${{ matrix.MYSQL_VERSION }}
+        image: ${{ matrix.image }}:${{ matrix.version }}
         env:
           MYSQL_ROOT_PASSWORD: root
+          MARIADB_ROOT_PASSWORD: root
         ports:
           - 3306:3306
-        options: --health-cmd="mysqladmin ping" --health-interval=10s --health-timeout=5s --health-retries=3
+        options: >-
+          --health-cmd="${{ matrix.health_command }}"
+          --health-interval=10s
+          --health-timeout=5s
+          --health-retries=10
 
     # Steps represent a sequence of tasks that will be executed as part of the job
     steps:
@@ -156,3 +186,7 @@ jobs:
         run: |
           set -o pipefail
           make unit-tests
+
+      - name: Run Issue Triage unit tests
+        run: |
+          make test-triage

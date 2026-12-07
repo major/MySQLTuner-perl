@@ -47,22 +47,33 @@ sub reset_state {
     @generalrec       = ();
     @modeling         = ();
     %result           = ();
-    %opt              = ();
+    %opt              = (
+        tbstat  => 0,
+        pfstat  => 0,
+        buffers => 0,
+    );
     %myvar            = (
-        long_query_time   => 10,
-        query_cache_size  => 0,
-        thread_cache_size => 8,
-        concurrent_insert => 'AUTO',
-        log_bin           => 'OFF',
+        version                 => '8.0.35',
+        have_innodb             => 'YES',
+        long_query_time         => 10,
+        query_cache_size        => 0,
+        thread_cache_size       => 8,
+        concurrent_insert       => 'AUTO',
+        log_bin                 => 'OFF',
+        max_connections         => 151,
+        innodb_buffer_pool_size => 128 * 1024 * 1024,
+        performance_schema      => 'ON',
     );
     %mystat           = (
         Created_tmp_tables => 0,
         Open_tables        => 0,
     );
     %mycalc           = (
-        total_sorts                  => 0,
+        pct_reads                     => 50,
+        pct_writes                    => 50,
+        total_sorts                   => 0,
         joins_without_indexes_per_day => 0,
-        thread_cache_hit_rate        => 100,
+        thread_cache_hit_rate         => 100,
     );
     @dblist           = ();
 }
@@ -227,18 +238,18 @@ subtest 'Issue 9A: Memory Caching in mysql_stats' => sub {
         return 67108864; # 64 MB
     };
 
-    %mystat = (
+    %mystat = ( %mystat,
         Uptime         => 86400,
         Questions      => 10000,
         Connections    => 200,
         Bytes_sent     => 1048576,
         Bytes_received => 524288,
     );
-    %myvar = (
+    %myvar = ( %myvar,
         version         => '10.5.20-MariaDB',
         max_connections => 150,
     );
-    %mycalc = (
+    %mycalc = ( %mycalc,
         server_buffers     => 1073741824,
         per_thread_buffers => 2097152,
     );
@@ -273,9 +284,13 @@ subtest 'Issue 9B: PFS Memory Caching in mysql_pfs' => sub {
         $pfs_calls++;
         return 33554432; # 32 MB
     };
-    local *main::select_array = sub { return ('sys'); };
+    local *main::select_array = sub {
+        my ($q) = @_;
+        return ('sys') if $q =~ /SHOW DATABASES/i;
+        return ();
+    };
 
-    %myvar = (
+    %myvar = ( %myvar,
         performance_schema => 'ON',
         version            => '8.0.32',
     );
@@ -292,7 +307,7 @@ subtest 'Issue 9B: PFS Memory Caching in mysql_pfs' => sub {
     # Case 2: Standalone run without prior mysql_stats execution
     reset_state();
     $pfs_calls = 0;
-    %myvar = (
+    %myvar = ( %myvar,
         performance_schema => 'ON',
         version            => '8.0.32',
     );

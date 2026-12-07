@@ -28,11 +28,10 @@ All scripts supporting project compliance, validation, and testing reside in the
 | **Release Pre-Flight Validator** | [validate_release.pl](../build/validate_release.pl) | Validates critical files, version synchronization, and release notes existence. | None | `perl build/validate_release.pl` |
 | **Roadmap Schema Validator** | [validate_roadmap.pl](../build/validate_roadmap.pl) | Validates ROADMAP.md schema, phase statuses, and documentation links. | None | `perl build/validate_roadmap.pl` |
 | **Sample Database Fetcher** | [fetchSampleDatabases.sh](../build/fetchSampleDatabases.sh) | Downloads standard databases (like employees) for lab schema injection. | None | `bash build/fetchSampleDatabases.sh` |
-| **Mock Refactoring Tool** | [refactor_mocks.pl](../build/refactor_mocks.pl) | Utility to update mocks and SQL query responses in legacy unit tests. | None | `perl build/refactor_mocks.pl` |
 | **Spec Auditor** | [audit_specifications.pl](../build/audit_specifications.pl) | Parses specifications to check headings, local links, YAML frontmatter, and updates matrix. | None | `perl build/audit_specifications.pl` |
 | **LTS Auto-Bumper** | [lts_autobump.pl](../build/lts_autobump.pl) | Automatically audits endoflife.date cycles and updates supported LTS lists in mysqltuner.pl and test files. | None | `perl build/lts_autobump.pl` |
 
-*(Note: Data and template assets like `mysql_mariadb_cve_full.csv`, `configimg.conf`, and `mysqltuner.spec.tpl` are documented below).*
+*(Note: Packaging template `mysqltuner.spec.tpl` is documented below).*
 
 ---
 
@@ -130,8 +129,6 @@ Queries endoflife.date APIs, matches supported cycles, and updates the validatio
 ### 8. Auxiliary & Package Build Assets
 - **Docker Publisher** ([publishtodockerhub.sh](../build/publishtodockerhub.sh)): Automatically handles docker tag builds and publisher hooks.
 - **RPM Builder** ([build_rpm.sh](../build/build_rpm.sh) & [mysqltuner.spec.tpl](../build/mysqltuner.spec.tpl)): Packages MySQLTuner for RedHat/CentOS platforms.
-- **Config & Data Assets** ([configimg.conf](../build/configimg.conf) & [mysql_mariadb_cve_full.csv](../build/mysql_mariadb_cve_full.csv)): Database image manifests and static CVE list.
-- **Mock Refactorer** ([refactor_mocks.pl](../build/refactor_mocks.pl)): Batch refactors query responses in legacy unit test specs.
 - **Release Gen** ([release_gen.pl](../build/release_gen.pl)): Pure Perl script that aggregates changelogs and git logs to compile release notes.
 
 ---
@@ -150,7 +147,7 @@ graph TD
     
     subgraph "Job: test_help"
         B1["Checkout Repo"] --> B2["Inject .my.cnf"]
-        B2 --> B3["Start MySQL 5.7 and 8.0"]
+        B2 --> B3["Start MySQL 8.4 and MariaDB 11.4"]
         B3 --> B4["Run mysqltuner.pl --help"]
         B4 --> B5{"Check warnings"}
         B5 -->|Found warnings| B6["Fail Build"]
@@ -159,7 +156,7 @@ graph TD
 
     subgraph "Job: test_with_empty_db"
         C1["Checkout Repo"] --> C2["Inject .my.cnf"]
-        C2 --> C3["Start MySQL 5.7 and 8.0"]
+        C2 --> C3["Start MySQL 8.4 and MariaDB 11.4"]
         C3 --> C4["Run mysqltuner.pl --verbose"]
         C4 --> C5{"Check warnings"}
         C5 -->|Found warnings| C6["Fail Build"]
@@ -171,6 +168,7 @@ graph TD
         D2 --> D3["Run EOL Synchronization Check"]
         D3 --> D4["Run unit-tests via audit_tests.pl"]
         D4 --> D5["Audit test logs for warnings"]
+        D5 --> D6["Run Issue Triage tests via make test-triage"]
     end
 ```
 
@@ -178,7 +176,7 @@ graph TD
 
 #### 1. Job: `test_help`
 - **Runs on**: `ubuntu-latest`
-- **Environment**: Matrix testing MySQL `5.7` and `8.0` containers.
+- **Environment**: Matrix testing MySQL `8.4` and MariaDB `11.4` containers.
 - **Objective**: Verifies the CLI can print help and basic information on a fresh system without emitting syntax or runtime errors.
 - **Detailed Steps**:
   1. Checkout code (`actions/checkout@v7`).
@@ -192,7 +190,7 @@ graph TD
 
 #### 2. Job: `test_with_empty_db`
 - **Runs on**: `ubuntu-latest`
-- **Environment**: Matrix testing MySQL `5.7` and `8.0` containers.
+- **Environment**: Matrix testing MySQL `8.4` and MariaDB `11.4` containers.
 - **Objective**: Evaluates connection, privilege auditing, and default configuration analysis against an empty database.
 - **Detailed Steps**:
   1. Checkout code.
@@ -222,6 +220,11 @@ graph TD
      make unit-tests
      ```
      This executes `build/audit_tests.pl` which runs `prove -r tests/` and scans the test stream output for uninitialized values, syntax issues, and runtime execution errors.
+  5. **Run Issue Triage unit tests**:
+     ```bash
+     make test-triage
+     ```
+     Executes Python and Perl Issue Triage unit test suites.
 
 
 ## 🗺️ Verification Traceability Matrix

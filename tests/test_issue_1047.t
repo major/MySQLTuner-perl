@@ -46,8 +46,9 @@ EOF
     local $main::mysqlcmd       = $mock_cli;
     local $main::mysqllogin     = '';
     local $main::opt{'ssh-host'} = undef;
-    local $main::opt{container} = undef;
-    local $main::opt{debug}     = 0;
+    local $main::opt{container}  = undef;
+    local $main::opt{debug}      = 0;
+    local $main::opt{nocolor}    = 0;
 
     my ( @bad_msgs, @info_msgs, @debug_msgs );
     local *main::badprint   = sub { push @bad_msgs,   $_[0] };
@@ -107,6 +108,7 @@ EOF
 
 subtest 'Subtest 2: Scoped per-schema BASE TABLE AUTO_INCREMENT checks and incomplete/truncated reporting' => sub {
     no warnings 'redefine', 'once';
+    local $main::opt{nocolor} = 0;
 
     my @noop = ();
     local *main::goodprint       = sub { };

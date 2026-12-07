@@ -3,7 +3,7 @@ UPDATE_SUB_VERSION=$(shell echo $(VERSION) | awk -F. '{ print $$1"."$$2"."$$3+1 
 UPDATE_MINOR_VERSION=$(shell echo $(VERSION) | awk -F. '{ print $$1"."$$2+1".0" }')
 UPDATE_MAJOR_VERSION=$(shell echo $(VERSION) | awk -F. '{ print $$1+1".0.0" }')
 
-.PHONY: all help generate_usage generate_release_notes check_release_notes sync_changelog generate_cve generate_features tidy check-tidy installdep_debian increment_sub_version increment_minor_version increment_major_version push pull vendor_setup test test-all test-container test-it unit-tests unit-tests-debug clean clean_examples validate_release docker_build docker_slim docker_push test-triage issue-triage issue-triage-offline issue-triage-major issue-triage-major-offline sync-major-issues sync_versions check_versions sync_translations check_translations docs-install docs-check docs-build docs-serve
+.PHONY: all help generate_usage generate_release_notes check_release_notes sync_changelog generate_cve generate_features tidy check-tidy installdep_debian increment_sub_version increment_minor_version increment_major_version push pull vendor_setup test test-all test-container test-it unit-tests unit-tests-debug clean clean_examples validate_release docker_build docker_slim docker_push test-e2e test-mcp-e2e test-triage issue-triage issue-triage-offline issue-triage-major issue-triage-major-offline sync-major-issues sync_versions check_versions sync_translations check_translations docs-install docs-check docs-build docs-serve
 
 all: generate_cve generate_features generate_usage tidy increment_sub_version 
 
@@ -37,6 +37,7 @@ help:
 	@echo "  test-ha-galera:    Run E2E tests on Galera Cluster only"
 	@echo "  test-ha-innodb:    Run E2E tests on InnoDB Cluster only"
 	@echo "  test-ha-repli:     Run E2E tests on Replication only"
+	@echo "  test-e2e:          Run E2E tests (MCP Server with a real database)"
 	@echo "  test-mcp-e2e:      Run MCP Server E2E tests with a real database"
 	@echo "  test-triage:       Run all Issue Triage Python & Perl unit tests"
 	@echo "  issue-triage:      Run Issue Triage Orchestrator (ISSUE=xxx, LIMIT=10)"
@@ -63,12 +64,14 @@ setup_commits:
 
 tidy:
 	dos2unix ./mysqltuner.pl
-	perltidy -b ./mysqltuner.pl
+	perltidy -npro -b ./mysqltuner.pl
 	git add ./mysqltuner.pl
 	git commit -m "style: tidy mysqltuner.pl" || echo "No changes to commit"
 
 check-tidy:
-	perltidy -st mysqltuner.pl | diff -q - mysqltuner.pl
+	@command -v perltidy >/dev/null 2>&1 || { echo "ERROR: perltidy is not installed. Run: make installdep_debian"; exit 1; }
+	@tmp=$$(mktemp) && trap 'rm -f "$$tmp"' EXIT && perltidy -npro -st -se mysqltuner.pl > "$$tmp" && diff -q "$$tmp" mysqltuner.pl >/dev/null || { echo "ERROR: mysqltuner.pl is not tidy. Run: make tidy"; exit 1; }
+	@echo "[OK] mysqltuner.pl is tidy."
 
 generate_usage:
 	@echo "[$$(date '+%Y-%m-%d %H:%M:%S')] [MAKE] Starting generate_usage..." >> execution.log
@@ -246,9 +249,11 @@ test-ha-repli: vendor_setup
 	@echo "Running MySQLTuner HA E2E Tests (Replication)..."
 	bash build/test_ha.sh repli
 
+test-e2e: test-mcp-e2e
+
 test-mcp-e2e:
 	@echo "Running MCP Server E2E Tests..."
-	prove -v tests/e2e_mcp_server.t
+	MYSQLTUNER_RUN_E2E=1 prove -v tests/e2e_mcp_server.t
 
 analyze-output:
 	@echo "Analyzing MySQLTuner output..."

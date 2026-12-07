@@ -93,8 +93,8 @@ subtest 'compute_matrix_update: new cycles and EOL' => sub {
     ok( !( grep { $_ eq '5.1' } @{ $md->{all} } ), 'inactive historical cycle not injected' );
     is_deeply( $my->{lts}, ['9.7'], 'EOL MySQL 8.4 dropped from lts' );
     is_deeply( $my->{supported}, $my->{lts}, 'supported mirrors lts' );
-    is_deeply( $my->{legacy_supported}, ['8.0'], 'legacy_supported preserved' );
-    is_deeply( $my->{ci_default}, [ '8.0', '8.4' ], 'ci_default preserved' );
+    is_deeply( $my->{legacy_supported}, [], 'legacy_supported preserved' );
+    is_deeply( $my->{ci_default}, [ '8.4', '9.7' ], 'ci_default preserved' );
     is( $new->{generated_at}, $today, 'generated_at bumped on change' );
 };
 

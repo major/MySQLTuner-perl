@@ -310,8 +310,8 @@ subtest '#5: Authoritative is_mariadb() and MySQL 26.10 / MariaDB 10-13 version 
     # 2. mysql_myisam must NOT push key_buffer_size=0 on MariaDB 10.11 when MyISAM tables > 0
     MySQLTuner::TestHelper::reset_state();
     %main::opt   = ( 'myisamstat' => 1 );
-    %main::myvar = ( 'version' => '10.11.8-MariaDB', 'key_buffer_size' => 134217728, 'key_cache_block_size' => 1024 );
-    %main::mystat = ( 'Key_read_requests' => 100, 'Key_reads' => 1, 'Key_write_requests' => 10, 'Key_writes' => 1 );
+    %main::myvar = ( %main::myvar, 'version' => '10.11.8-MariaDB', 'key_buffer_size' => 134217728, 'key_cache_block_size' => 1024 );
+    %main::mystat = ( %main::mystat, 'Key_read_requests' => 100, 'Key_reads' => 1, 'Key_write_requests' => 10, 'Key_writes' => 1 );
     %main::mycalc = (
         'pct_keys_from_mem'   => 99,
         'pct_wkeys_from_mem'  => 90,

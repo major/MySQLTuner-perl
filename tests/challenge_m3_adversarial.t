@@ -54,10 +54,34 @@ sub reset_state {
     @generalrec       = ();
     @modeling         = ();
     %result           = ();
-    %opt              = ();
-    %myvar            = ();
-    %mystat           = ();
-    %mycalc           = ();
+    %opt              = (
+        tbstat  => 0,
+        pfstat  => 0,
+        buffers => 0,
+    );
+    %myvar            = (
+        version                 => '8.0.35',
+        have_innodb             => 'YES',
+        log_bin                 => 'OFF',
+        long_query_time         => 10,
+        query_cache_size        => 0,
+        thread_cache_size       => 8,
+        concurrent_insert       => 'AUTO',
+        max_connections         => 151,
+        innodb_buffer_pool_size => 128 * 1024 * 1024,
+        performance_schema      => 'ON',
+    );
+    %mystat           = (
+        Created_tmp_tables => 0,
+        Open_tables        => 0,
+    );
+    %mycalc           = (
+        pct_reads                     => 50,
+        pct_writes                    => 50,
+        total_sorts                   => 0,
+        joins_without_indexes_per_day => 0,
+        thread_cache_hit_rate         => 100,
+    );
     %enginestats      = ();
     @dblist           = ();
     $selIdxReq        = '';
@@ -310,19 +334,23 @@ subtest 'Challenge 4: PFS & GCache Memory Caching Idempotency' => sub {
         $gcache_call_count++;
         return 20971520; # 20 MB
     };
-    local *main::select_array = sub { return ('sys') };
+    local *main::select_array = sub {
+        my ($q) = @_;
+        return ('sys') if $q =~ /SHOW DATABASES/i;
+        return ();
+    };
 
-    %mystat = (
+    %mystat = ( %mystat,
         Uptime      => 3600,
         Questions   => 500,
         Connections => 50,
     );
-    %myvar = (
+    %myvar = ( %myvar,
         version            => '8.0.32',
         max_connections    => 100,
         performance_schema => 'ON',
     );
-    %mycalc = (
+    %mycalc = ( %mycalc,
         server_buffers     => 1048576,
         per_thread_buffers => 1048576,
     );

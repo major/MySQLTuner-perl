@@ -330,6 +330,7 @@ EOF
         local %main::opt = (
             mysqlcmd      => $mock_admin_bin,
             mysqladmincmd => $mock_admin_bin,
+            noask         => 0,
         );
         local $main::mysqlcmd      = $mock_admin_bin;
         local $main::mysqladmincmd = $mock_admin_bin;
@@ -475,7 +476,8 @@ subtest 'Challenge 5: security_recommendations target_user and password escaping
     local $main::devnull    = '/dev/null';
 
     # Set adversarial target_user
-    local $main::opt{user} = q{admin'user; id;};
+    local $main::opt{user}       = q{admin'user; id;};
+    local $main::myvar{version}  = '8.0.35';
 
     my $pass_file = File::Spec->catfile($tmpdir, 'dummy_passwords.txt');
     open my $pfh, '>', $pass_file or die $!;

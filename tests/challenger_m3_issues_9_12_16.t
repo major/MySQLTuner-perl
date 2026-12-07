@@ -73,6 +73,8 @@ sub reset_state {
         Bytes_received     => 524288,
     );
     %mycalc           = (
+        pct_reads                     => 50,
+        pct_writes                    => 50,
         server_buffers                => 1073741824,
         per_thread_buffers            => 2097152,
         total_sorts                   => 0,
@@ -125,7 +127,11 @@ subtest 'Issue 9: PFS & GCache Memory Caching Under Adversarial Conditions' => s
     # (If || were used, 0 would be false and trigger re-execution).
     $myvar{'performance_schema'} = 'ON';
     $opt{pfstat} = 1;
-    local *main::select_array = sub { return ('sys'); };
+    local *main::select_array = sub {
+        my ($q) = @_;
+        return ('sys') if $q =~ /SHOW DATABASES/i;
+        return ();
+    };
 
     main::mysql_pfs();
 

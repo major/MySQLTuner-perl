@@ -281,10 +281,17 @@ subtest "Subtest 4: Empirical Adversarial Stress-Testing of check_changelog_gate
 
         # Inject priority inversion under v2.9.4
         my @mutated;
+        my $in_294   = 0;
         my $injected = 0;
         foreach my $line (@lines) {
+            if ( $line =~ /^2\.9\.4\s+/ ) {
+                $in_294 = 1;
+            }
+            elsif ( $in_294 && $line =~ /^\d+\.\d+\.\d+\s+/ ) {
+                $in_294 = 0;
+            }
             push @mutated, $line;
-            if ($line =~ /^\s*-\s*ci\(build\):/ && !$injected) {
+            if ( $in_294 && $line =~ /^\s*-\s*ci\([^)]+\):/ && !$injected ) {
                 push @mutated, "- chore(fake): misplaced chore after ci (#9999)\n";
                 $injected = 1;
             }
