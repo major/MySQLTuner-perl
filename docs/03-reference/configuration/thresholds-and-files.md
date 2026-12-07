@@ -63,7 +63,7 @@ thresholds, and the upstream security policy.
 
 ## Upstream Security Policy
 
-[SECURITY.md](https://github.com/major/MySQLTuner-perl/blob/master/SECURITY.md)
+[SECURITY.md](../../../SECURITY.md)
 
 <!-- INCLUDE_SOURCE: SECURITY.md -->
 

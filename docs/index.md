@@ -1,7 +1,7 @@
 # MySQLTuner Documentation
 
 **Current Version:** <!-- CURRENT_VERSION -->
-([Changelog](https://github.com/major/MySQLTuner-perl/blob/master/Changelog))
+([Changelog](../Changelog))
 
 MySQLTuner is a single-file Perl diagnostic and performance tuning advisor for
 MySQL, MariaDB, and Percona Server.

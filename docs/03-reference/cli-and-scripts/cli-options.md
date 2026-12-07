@@ -43,7 +43,7 @@ manual for `mysqltuner.pl`.
 
 ## Upstream POD Manual (`USAGE.md`)
 
-See [USAGE.md](https://github.com/major/MySQLTuner-perl/blob/master/USAGE.md).
+See [USAGE.md](../../../USAGE.md).
 
 <!-- INCLUDE_SOURCE: USAGE.md -->
 

@@ -46,13 +46,13 @@ Release cycles below reflect `build/ci_matrix.json` and `mysqltuner.pl`
 
 ## MySQL Lifecycle Matrix
 
-[mysql_support.md](https://github.com/major/MySQLTuner-perl/blob/master/mysql_support.md)
+[mysql_support.md](../../../mysql_support.md)
 
 <!-- INCLUDE_SOURCE: mysql_support.md -->
 
 ## MariaDB Lifecycle Matrix
 
-[mariadb_support.md](https://github.com/major/MySQLTuner-perl/blob/master/mariadb_support.md)
+[mariadb_support.md](../../../mariadb_support.md)
 
 <!-- INCLUDE_SOURCE: mariadb_support.md -->
 

@@ -11,6 +11,7 @@ how MySQLTuner works and why it is structured this way.
 | Architecture Overview | [AI Agent Architecture](architecture-overview/ai-agent-architecture.md) | `.agent/skills/` domain layer, MCP stdio/SSE server, and `--agent-json` |
 | Design Decisions | [ADR-001: Single-File Perl Architecture](design-decisions/adr-001-single-file-zero-dependency.md) | Single-file constraint and zero non-core CPAN dependency model |
 | Design Decisions | [ADR-002: Versioned Documentation Architecture](design-decisions/adr-002-versioned-documentation-architecture.md) | MkDocs Material, `mike` redirects, and IONOS SFTP deployment |
+| Design Decisions | [ADR-003: Multilingual Documentation Strategy](design-decisions/adr-003-multilingual-documentation-strategy.md) | Lean `809`-line `README*.md` parity vs `mkdocs-static-i18n` |
 | Deep Dives | [Health Score and Version Rift](deep-dives/health-score-and-version-rift.md) | `40/30/30` Health Score analytics and MySQL vs MariaDB divergence |
 
 ## Cross-Section Navigation

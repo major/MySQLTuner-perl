@@ -31,7 +31,7 @@ REQUIRED_QUADRANTS = (
     "04-explanation",
 )
 
-FENCE_RE = re.compile(r"^\s*(`{3,}|~{3,})")
+FENCE_RE = re.compile(r"^\s{0,3}(`{3,}|~{3,})")
 LINK_RE = re.compile(r"!?\[[^\]]*\]\(([^)\n]+)\)")
 LINK_FULL_RE = re.compile(r"(!?\[[^\]]*\])\(([^)\n]+)\)")
 HEADING_RE = re.compile(r"^#{1,6}\s+(.+?)\s*$")
@@ -347,6 +347,32 @@ SENT_SPLIT_RE = re.compile(
 )
 WORDISH_RE = re.compile(r"[A-Za-z0-9]+(?:[.'&/’-][A-Za-z0-9]+)*")
 
+CLARITY_WEAK_MODAL_RE = re.compile(
+    r"(?<![A-Za-zÀ-ÖØ-öø-ÿ])"
+    r"(?:should|would|may|might|shall|devrait|devraient|pourrait|pourraient|serait|seraient|faudrait)"
+    r"(?![A-Za-zÀ-ÖØ-öø-ÿ])",
+    re.IGNORECASE,
+)
+CLARITY_LATIN_ABBREV_RE = re.compile(
+    r"(?<![A-Za-zÀ-ÖØ-öø-ÿ])(?:e\.g|i\.e|etc)\.",
+    re.IGNORECASE,
+)
+CLARITY_WORD_RE = re.compile(
+    r"[A-Za-zÀ-ÖØ-öø-ÿ0-9]+(?:[-'’][A-Za-zÀ-ÖØ-öø-ÿ0-9]+)*"
+)
+CLARITY_HTML_ENTITY_RE = re.compile(r"&[A-Za-z0-9#]+;")
+IMAGE_ONLY_LINE_RE = re.compile(r"^\s*!\[[^\]]*\]\([^)\n]+\)\s*$")
+MD_LINK_LABEL_RE = re.compile(r"!?\[([^\]]*)\]\([^)\n]+\)")
+LIST_PREFIX_RE = re.compile(r"^\s*(?:[-*+]|\d+[.)])\s+")
+BLOCKQUOTE_PREFIX_RE = re.compile(r"^\s*(?:>\s*)+")
+DECIMAL_DOT_RE = re.compile(r"(?<=\d)\.(?=\d)")
+
+PNG_MAGIC = b"\x89PNG\r\n\x1a\n"
+MERMAID_OPEN_RE = re.compile(r"^(`{3,})mermaid(?:\s.*)?$")
+IMAGE_LINE_RE = re.compile(r"^\s*!\[([^\]]*)\]\(([^)\n]+)\)\s*$")
+SKIP_DIAGRAM_DIR_NAMES = frozenset({"internal", "assets"})
+REPO_ROOT_EXTENSIONLESS_FILES = frozenset({"Changelog", "LICENSE", "Makefile", "Dockerfile"})
+
 
 @dataclass(frozen=True)
 class Finding:
@@ -460,7 +486,7 @@ def extract_non_code_lines(text: str) -> list[tuple[int, str]]:
 
     for lineno, raw_line in enumerate(text.splitlines(), start=1):
         if fence_char is not None:
-            if re.match(rf"^\s*{re.escape(fence_char)}{{{fence_len},}}\s*$", raw_line):
+            if re.match(rf"^\s{{0,3}}{re.escape(fence_char)}{{{fence_len},}}\s*$", raw_line):
                 fence_char = None
                 fence_len = 0
             continue
@@ -550,15 +576,27 @@ def check_relative_links(
             try:
                 resolved.relative_to(docs_root)
             except ValueError:
-                findings.append(
-                    Finding(
-                        "ERROR",
-                        md_file,
-                        lineno,
-                        f"Relative link escapes docs root '{match.group(1).strip()}' (resolved to {resolved}).",
-                    )
+                repo_root = docs_root.parent
+                in_repo_root = (
+                    (repo_root / "mysqltuner.pl").is_file() or (repo_root / ".git").exists()
                 )
-                continue
+                allowed_repo_file = False
+                if in_repo_root:
+                    try:
+                        resolved.relative_to(repo_root)
+                        allowed_repo_file = resolved.is_file()
+                    except ValueError:
+                        allowed_repo_file = False
+                if not allowed_repo_file:
+                    findings.append(
+                        Finding(
+                            "ERROR",
+                            md_file,
+                            lineno,
+                            f"Relative link escapes docs root '{match.group(1).strip()}' (resolved to {resolved}).",
+                        )
+                    )
+                    continue
 
             target_exists = resolved.is_file() or (
                 resolved.is_dir() and (resolved / "index.md").is_file()
@@ -663,7 +701,7 @@ def check_line_length_and_paragraphs(md_file: Path, text: str) -> list[Finding]:
 
     for lineno, raw_line in enumerate(text.splitlines(), start=1):
         if fence_char is not None:
-            if re.match(rf"^\s*{re.escape(fence_char)}{{{fence_len},}}\s*$", raw_line):
+            if re.match(rf"^\s{{0,3}}{re.escape(fence_char)}{{{fence_len},}}\s*$", raw_line):
                 fence_char = None
                 fence_len = 0
             continue
@@ -767,7 +805,8 @@ def check_git_readability(
                 continue
 
             suffix = Path(target.rstrip("/")).suffix.lower()
-            if target.endswith("/") or not suffix or suffix in {".html", ".htm"}:
+            is_repo_root_doc = Path(target.rstrip("/")).name in REPO_ROOT_EXTENSIONLESS_FILES
+            if (target.endswith("/") or not suffix or suffix in {".html", ".htm"}) and not is_repo_root_doc:
                 findings.append(
                     Finding(
                         "WARN",
@@ -1568,10 +1607,256 @@ def check_ste_procedural(md_file: Path, raw_text: str) -> list[Finding]:
     return findings
 
 
+def _clean_clarity_prose(line: str) -> str:
+    """Strip link destinations and bare URLs while preserving visible prose text."""
+    cleaned = MD_LINK_LABEL_RE.sub(r"\1", line)
+    return BARE_URL_RE.sub("", cleaned)
+
+
+def check_clarity(
+    md_file: Path,
+    non_code_lines: list[tuple[int, str]],
+) -> list[Finding]:
+    """Flag semicolons, weak modals, Latin abbreviations, and sentences > 25 words."""
+    findings: list[Finding] = []
+    block_lines: list[str] = []
+    block_start = 0
+
+    def _flush_block() -> None:
+        nonlocal block_lines, block_start
+        if not block_lines:
+            return
+        joined = " ".join(block_lines)
+        cleaned = _clean_clarity_prose(joined)
+        cleaned = DECIMAL_DOT_RE.sub("_", cleaned)
+        cleaned = CLARITY_LATIN_ABBREV_RE.sub(lambda m: m.group(0).replace(".", ""), cleaned)
+        for sentence in SENTENCE_SPLIT_RE.split(cleaned):
+            words = CLARITY_WORD_RE.findall(sentence)
+            if len(words) > 25:
+                findings.append(
+                    Finding(
+                        "WARN",
+                        md_file,
+                        block_start,
+                        f"Clarity: sentence has {len(words)} words (> 25); split into shorter sentences.",
+                    )
+                )
+        block_lines = []
+        block_start = 0
+
+    for lineno, line in non_code_lines:
+        is_blank = not line.strip()
+        is_heading = bool(PARAGRAPH_HEADING_RE.match(line))
+        is_table = bool(PARAGRAPH_TABLE_RE.match(line))
+        is_hr = bool(HR_RE.match(line))
+        is_link_ref = bool(LINK_REF_DEF_RE.match(line))
+        is_image_only = bool(IMAGE_ONLY_LINE_RE.match(line))
+        is_list = bool(PARAGRAPH_LIST_RE.match(line))
+
+        if is_blank or is_heading or is_table or is_hr or is_link_ref or is_image_only:
+            _flush_block()
+            continue
+
+        cleaned = _clean_clarity_prose(line)
+        cleaned_no_entities = CLARITY_HTML_ENTITY_RE.sub("", cleaned)
+        if ";" in cleaned_no_entities:
+            findings.append(
+                Finding(
+                    "WARN",
+                    md_file,
+                    lineno,
+                    "Clarity: avoid semicolons (';'); split into separate short sentences.",
+                )
+            )
+        for match in CLARITY_WEAK_MODAL_RE.finditer(cleaned):
+            findings.append(
+                Finding(
+                    "WARN",
+                    md_file,
+                    lineno,
+                    f"Clarity: avoid weak modal '{match.group(0)}'; state facts directly or use 'must'/'will'/'can'.",
+                )
+            )
+        for match in CLARITY_LATIN_ABBREV_RE.finditer(cleaned):
+            findings.append(
+                Finding(
+                    "WARN",
+                    md_file,
+                    lineno,
+                    f"Clarity: avoid Latin abbreviation '{match.group(0)}'; use plain wording.",
+                )
+            )
+
+        prose_piece = LIST_PREFIX_RE.sub("", BLOCKQUOTE_PREFIX_RE.sub("", line)).strip()
+        if is_list:
+            _flush_block()
+            block_start = lineno
+            block_lines = [prose_piece]
+        else:
+            if not block_lines:
+                block_start = lineno
+            block_lines.append(prose_piece)
+
+    _flush_block()
+    return findings
+
+
+def _verify_png_magic(png_path: Path) -> bool:
+    """Return True when png_path exists and starts with PNG magic bytes."""
+    if not png_path.is_file():
+        return False
+    try:
+        with png_path.open("rb") as handle:
+            return handle.read(len(PNG_MAGIC)) == PNG_MAGIC
+    except OSError:
+        return False
+
+
+def _find_following_image_line(lines: list[str], end_line: int) -> int | None:
+    """Return 0-based index of first non-blank line after end_line if it is an image link."""
+    probe = end_line
+    while probe < len(lines) and not lines[probe].strip():
+        probe += 1
+    if probe < len(lines) and IMAGE_LINE_RE.match(lines[probe]):
+        return probe
+    return None
+
+
+def check_mermaid_png_links(
+    docs_dir: Path,
+    md_files: list[Path] | None = None,
+) -> list[Finding]:
+    """Verify every column-0 Mermaid block in non-internal docs has a valid embedded PNG."""
+    if md_files is None:
+        target_files = [
+            path
+            for path in sorted(docs_dir.rglob("*.md"))
+            if path.name.lower() not in INTERNAL_REGISTER_FILENAMES
+            and not any(
+                part.lower() in SKIP_DIAGRAM_DIR_NAMES
+                for part in path.relative_to(docs_dir).parts[:-1]
+            )
+        ]
+    else:
+        target_files = [
+            path
+            for path in md_files
+            if not any(
+                part.lower() in SKIP_DIAGRAM_DIR_NAMES
+                for part in path.relative_to(docs_dir).parts[:-1]
+            )
+        ]
+
+    findings: list[Finding] = []
+    for md_file in target_files:
+        text = md_file.read_text(encoding="utf-8")
+        lines = text.splitlines()
+        outer_char: str | None = None
+        outer_len = 0
+        in_mermaid = False
+        mermaid_len = 0
+        diagram_index = 0
+        blocks: list[tuple[int, int]] = []
+
+        for lineno, raw_line in enumerate(lines, start=1):
+            if in_mermaid:
+                if re.match(rf"^\s{{0,3}}`{{{mermaid_len},}}\s*$", raw_line):
+                    diagram_index += 1
+                    blocks.append((diagram_index, lineno))
+                    in_mermaid = False
+                    mermaid_len = 0
+                continue
+
+            if outer_char is not None:
+                if re.match(rf"^\s{{0,3}}{re.escape(outer_char)}{{{outer_len},}}\s*$", raw_line):
+                    outer_char = None
+                    outer_len = 0
+                continue
+
+            mmd_match = MERMAID_OPEN_RE.match(raw_line)
+            if mmd_match:
+                in_mermaid = True
+                mermaid_len = len(mmd_match.group(1))
+                continue
+
+            fence_match = FENCE_RE.match(raw_line)
+            if fence_match:
+                marker = fence_match.group(1)
+                outer_char = marker[0]
+                outer_len = len(marker)
+
+        if in_mermaid:
+            findings.append(
+                Finding(
+                    "ERROR",
+                    md_file,
+                    len(lines),
+                    "Unclosed column-0 Mermaid code fence.",
+                )
+            )
+
+        for idx, end_line in blocks:
+            img_idx = _find_following_image_line(lines, end_line)
+            if img_idx is None:
+                findings.append(
+                    Finding(
+                        "ERROR",
+                        md_file,
+                        end_line,
+                        f"Mermaid block #{idx} lacks an embedded relative .png link below its closing fence.",
+                    )
+                )
+                continue
+
+            match = IMAGE_LINE_RE.match(lines[img_idx])
+            assert match is not None
+            norm_target = normalize_link_target(match.group(2))
+            if (
+                not norm_target
+                or norm_target.startswith("/")
+                or Path(norm_target).suffix.lower() != ".png"
+            ):
+                findings.append(
+                    Finding(
+                        "ERROR",
+                        md_file,
+                        img_idx + 1,
+                        f"Mermaid block #{idx} image link '{match.group(2).strip()}' must be a relative .png path.",
+                    )
+                )
+                continue
+
+            resolved = (md_file.parent / norm_target).resolve()
+            if not resolved.is_file():
+                findings.append(
+                    Finding(
+                        "ERROR",
+                        md_file,
+                        img_idx + 1,
+                        f"Embedded Mermaid PNG not found on disk: {resolved}",
+                    )
+                )
+                continue
+
+            if not _verify_png_magic(resolved):
+                findings.append(
+                    Finding(
+                        "ERROR",
+                        md_file,
+                        img_idx + 1,
+                        f"Embedded Mermaid PNG failed PNG magic-byte verification: {resolved}",
+                    )
+                )
+
+    return findings
+
+
 def _validate_markdown_file(
     md_file: Path,
     base_dir: Path,
     locale_dirs: list[Path] | None = None,
+    check_clarity_flag: bool = False,
+    check_ste: bool = True,
 ) -> list[Finding]:
     """Run all per-file validation checks on a single Markdown file."""
     text = md_file.read_text(encoding="utf-8")
@@ -1587,10 +1872,13 @@ def _validate_markdown_file(
     file_findings.extend(check_no_internal_register_references(md_file, text))
     file_findings.extend(check_line_length_and_paragraphs(md_file, text))
     file_findings.extend(check_git_readability(md_file, non_code_lines))
+    if check_clarity_flag:
+        file_findings.extend(check_clarity(md_file, non_code_lines))
 
     rel_parts = md_file.relative_to(base_dir).parts
     if (
-        len(rel_parts) >= 2
+        check_ste
+        and len(rel_parts) >= 2
         and rel_parts[0] == "02-how-to-guides"
         and md_file.name.lower() != "index.md"
     ):
@@ -1603,6 +1891,9 @@ def validate_docs(
     docs_dir: Path,
     strict: bool = False,
     mkdocs_config: Path | None = None,
+    check_clarity_flag: bool = False,
+    check_mermaid_png: bool = False,
+    check_ste: bool = True,
 ) -> tuple[list[Finding], int]:
     """Run all structure, link, governance, readability, MkDocs config, and procedural checks."""
     findings: list[Finding] = []
@@ -1612,6 +1903,7 @@ def validate_docs(
         path
         for path in docs_dir.rglob("*.md")
         if path.name.lower() not in INTERNAL_REGISTER_FILENAMES
+        and "internal" not in {part.lower() for part in path.relative_to(docs_dir).parts[:-1]}
     )
 
     if locale_dirs:
@@ -1631,6 +1923,8 @@ def validate_docs(
                     md_file,
                     base_dir,
                     locale_dirs if owning_locale is not None else None,
+                    check_clarity_flag=check_clarity_flag,
+                    check_ste=check_ste,
                 )
             )
 
@@ -1638,7 +1932,17 @@ def validate_docs(
     else:
         findings.extend(check_required_structure(docs_dir))
         for md_file in md_files:
-            findings.extend(_validate_markdown_file(md_file, docs_dir))
+            findings.extend(
+                _validate_markdown_file(
+                    md_file,
+                    docs_dir,
+                    check_clarity_flag=check_clarity_flag,
+                    check_ste=check_ste,
+                )
+            )
+
+    if check_mermaid_png:
+        findings.extend(check_mermaid_png_links(docs_dir, md_files=md_files))
 
     target_mkdocs = mkdocs_config
     if target_mkdocs is None:
@@ -1675,6 +1979,28 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
         help="Treat governance and readability warnings as errors.",
     )
     parser.add_argument(
+        "--check-clarity",
+        action="store_true",
+        help="Check non-code prose across all 4 sections for semicolons, weak modals, Latin abbreviations, and sentences > 25 words.",
+    )
+    parser.add_argument(
+        "--check-mermaid-png",
+        action="store_true",
+        help="Verify every column-0 Mermaid block has a valid embedded relative .png link on disk.",
+    )
+    parser.add_argument(
+        "--check-ste",
+        action="store_true",
+        default=True,
+        help="Run procedural language checks on non-index files under 02-how-to-guides/ (enabled by default).",
+    )
+    parser.add_argument(
+        "--no-check-ste",
+        action="store_false",
+        dest="check_ste",
+        help="Disable procedural language checks on non-index files under 02-how-to-guides/.",
+    )
+    parser.add_argument(
         "--mkdocs-config",
         type=Path,
         default=None,
@@ -1702,6 +2028,9 @@ def main(argv: list[str] | None = None) -> int:
         docs_dir=docs_dir,
         strict=args.strict,
         mkdocs_config=args.mkdocs_config,
+        check_clarity_flag=args.check_clarity,
+        check_mermaid_png=args.check_mermaid_png,
+        check_ste=args.check_ste,
     )
     for finding in findings:
         print(finding.format())

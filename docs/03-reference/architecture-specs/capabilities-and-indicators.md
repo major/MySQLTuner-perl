@@ -21,6 +21,14 @@ All indicators map to nine functional categories: `General`, `System`,
 `Storage`, `Modeling`, `Performance`, `Security`, `HA`, `Capacity`, and
 `Automation`.
 
+### Live Build-Time Verification
+
+The static table above keeps GitHub Markdown views current. During builds,
+`build/mkdocs_hooks.py` refreshes the live snapshot below from
+`perl mysqltuner.pl --list-indicators --json`.
+
+<!-- AUTO_INDICATORS_SUMMARY -->
+
 ## Weighted Health Score (`40 / 30 / 30` Model)
 
 `calculate_health_score()` computes `HealthScore` / `WeightedHealthScore` on a
@@ -64,7 +72,7 @@ All indicators map to nine functional categories: `General`, `System`,
 
 ## Feature Subroutines Catalog
 
-[FEATURES.md](https://github.com/major/MySQLTuner-perl/blob/master/FEATURES.md)
+[FEATURES.md](../../../FEATURES.md)
 
 <!-- INCLUDE_SOURCE: FEATURES.md -->
 

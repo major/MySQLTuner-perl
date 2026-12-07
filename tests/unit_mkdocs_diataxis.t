@@ -226,7 +226,7 @@ subtest 'Subtest 2: Documentation structure, relative links, governance, and STE
     ok( has_lf_only($validator), 'build/check_diataxis_docs.py uses Unix LF line endings' );
 
   SKIP: {
-        skip 'python3 required to execute build/check_diataxis_docs.py', 11 unless defined $PYTHON_BIN;
+        skip 'python3 required to execute build/check_diataxis_docs.py', 14 unless defined $PYTHON_BIN;
 
         my $tmp_pyc_dir = tempdir( CLEANUP => 1 );
         my $pyc_out     = File::Spec->catfile( $tmp_pyc_dir, 'check_diataxis_docs.pyc' );
@@ -240,9 +240,9 @@ PY
 
         my $docs_dir   = File::Spec->catdir( $PROJECT_ROOT, 'docs' );
         my $mkdocs_cfg = File::Spec->catfile( $PROJECT_ROOT, 'mkdocs.yml' );
-        my $vout       = qx("$PYTHON_BIN" -B "$validator" "$docs_dir" --strict --mkdocs-config "$mkdocs_cfg" 2>&1);
+        my $vout       = qx("$PYTHON_BIN" -B "$validator" "$docs_dir" --strict --check-clarity --check-mermaid-png --check-ste --mkdocs-config "$mkdocs_cfg" 2>&1);
         my $vrc        = $? >> 8;
-        is( $vrc, 0, "check_diataxis_docs.py docs --strict --mkdocs-config mkdocs.yml exits 0: $vout" );
+        is( $vrc, 0, "check_diataxis_docs.py docs --strict --check-clarity --check-mermaid-png --check-ste --mkdocs-config mkdocs.yml exits 0: $vout" );
         like(
             $vout,
             qr/Summary:\s*0\s+error\(s\),\s*0\s+warning\(s\)/,
@@ -263,7 +263,9 @@ PY
         open my $bfh, '>:raw', $bad_howto or die "open $bad_howto: $!";
         print {$bfh} "# Bad Guide\n\nSee [Missing](missing_target.md).\n\n"
           . "This Diataxis guide contains a prose line that intentionally exceeds eighty characters in length.\n\n"
-          . "1. You shouldn't do this.\n";
+          . "This prose uses a semicolon; and should fail clarity checks.\n\n"
+          . "1. You shouldn't do this.\n\n"
+          . "```mermaid\ngraph TD\n    A --> B\n```\n";
         close $bfh;
 
         my $bad_mkdocs = File::Spec->catfile( $tmp_pyc_dir, 'bad_mkdocs.yml' );
@@ -282,14 +284,17 @@ PY
           . "    alias: true\n";
         close $mfh;
 
-        my $neg_out = qx("$PYTHON_BIN" -B "$validator" "$bad_docs" --strict --mkdocs-config "$bad_mkdocs" 2>&1);
+        my $neg_out = qx("$PYTHON_BIN" -B "$validator" "$bad_docs" --strict --check-clarity --check-mermaid-png --check-ste --mkdocs-config "$bad_mkdocs" 2>&1);
         my $neg_rc  = $? >> 8;
-        is( $neg_rc, 1, 'check_diataxis_docs.py rejects broken link, STE error, methodology ref, >80 char line, and bad mkdocs.yml' );
+        is( $neg_rc, 1, 'check_diataxis_docs.py rejects broken link, STE error, clarity error, missing Mermaid PNG, methodology ref, >80 char line, and bad mkdocs.yml' );
         like( $neg_out, qr/Broken relative link target/, 'Negative test detects broken relative link' );
         like( $neg_out, qr/STE Rule/,                    'Negative test detects STE violation' );
         like( $neg_out, qr/missing a rollback/i,         'Strict mode promotes missing rollback to ERROR' );
         like( $neg_out, qr/Forbidden methodology reference/i, 'Negative test detects methodology reference' );
         like( $neg_out, qr/Line exceeds 80 characters/,  'Negative test detects >80 char prose line' );
+        like( $neg_out, qr/Clarity: avoid semicolons/,   'Negative test detects semicolon via --check-clarity' );
+        like( $neg_out, qr/Clarity: avoid weak modal/,   'Negative test detects weak modal via --check-clarity' );
+        like( $neg_out, qr/lacks an embedded relative \.png link/, 'Negative test detects missing Mermaid PNG via --check-mermaid-png' );
         like( $neg_out, qr/exclude ACTION_LOGBOOK\.md and RCA_REGISTER\.md via exclude_docs/, 'Negative test detects missing exclude_docs' );
         like( $neg_out, qr/must not enable 'pymdownx\.snippets'/, 'Negative test detects disallowed pymdownx.snippets' );
     }
@@ -363,6 +368,33 @@ assert f"Version: {curr_ver} and `<!-- CURRENT_VERSION -->`" == rendered_ver, re
 table_md = hooks.on_page_markdown("<!-- AUTO_RELEASES_TABLE -->", None, cfg, [])
 assert "| Version | Release Date | Release Notes |" in table_md, table_md
 assert f"[v{curr_ver}](v{curr_ver}.md)" in table_md, table_md
+
+ind_md = hooks.on_page_markdown(
+    "<!-- AUTO_INDICATORS_SUMMARY -->\n`<!-- AUTO_INDICATORS_SUMMARY -->`",
+    None,
+    cfg,
+    [],
+)
+assert "| Live Metric | Count | JSON Field |" in ind_md, ind_md
+assert "`summary.total`" in ind_md, ind_md
+assert "`<!-- AUTO_INDICATORS_SUMMARY -->`" in ind_md, ind_md
+
+class _DummyFile:
+    def __init__(self, src_uri):
+        self.src_uri = src_uri
+
+class _DummyPage:
+    def __init__(self, src_uri):
+        self.file = _DummyFile(src_uri)
+
+page_md = hooks.on_page_markdown(
+    "See [USAGE](../../../USAGE.md) and [Pipe](../../04-explanation/architecture-overview/diagnostic-pipeline.md).",
+    _DummyPage("03-reference/cli-and-scripts/cli-options.md"),
+    cfg,
+    [],
+)
+assert "https://github.com/major/MySQLTuner-perl/blob/master/USAGE.md" in page_md, page_md
+assert "[Pipe](../../04-explanation/architecture-overview/diagnostic-pipeline.md)" in page_md, page_md
 
 for allowed in ("mysql_support.md", "mariadb_support.md", "FEATURES.md", "USAGE.md", "SECURITY.md"):
     inc_md = hooks.on_page_markdown(f"<!-- INCLUDE_SOURCE: {allowed} -->", None, cfg, [])
@@ -466,6 +498,12 @@ required_ci_paths = (
     "tests/unit_mkdocs_diataxis.t",
     "tests/unit_docs_tutorials_howtos.t",
     "tests/unit_docs_tutorials_howtos.py",
+    "tests/unit_doc_commands_sync.t",
+    "build/check_doc_links.pl",
+    "build/audit_specifications.pl",
+    "mysqltuner.pl",
+    "build/mcp_server.py",
+    "Makefile",
 )
 for trigger in ("pull_request", "push"):
     trig_paths = ci_on.get(trigger, {}).get("paths", [])
@@ -473,14 +511,17 @@ for trigger in ("pull_request", "push"):
     for req_p in required_ci_paths:
         assert req_p in trig_paths, f"docs-ci.yml {trigger}.paths missing {req_p}"
 
+push_branches = ci_on.get("push", {}).get("branches", [])
+assert "master" in push_branches and "v*" in push_branches, f"docs-ci push.branches missing master/v*: {push_branches}"
+
 ci_steps = ci["jobs"]["docs-quality"]["steps"]
 ci_runs = "\n".join(str(s.get("run", "")) for s in ci_steps)
-assert "build/check_diataxis_docs.py docs --strict --mkdocs-config mkdocs.yml" in ci_runs, (
-    "docs-ci must run check_diataxis_docs.py with --mkdocs-config mkdocs.yml"
+assert "build/check_diataxis_docs.py docs --strict --check-clarity --check-mermaid-png --check-ste --mkdocs-config mkdocs.yml" in ci_runs, (
+    "docs-ci must run check_diataxis_docs.py with --strict --check-clarity --check-mermaid-png --check-ste --mkdocs-config mkdocs.yml"
 )
 assert "mkdocs build --strict" in ci_runs, "docs-ci must run mkdocs build --strict"
-assert "prove -v tests/unit_mkdocs_diataxis.t tests/unit_docs_tutorials_howtos.t" in ci_runs, (
-    "docs-ci must run prove -v tests/unit_mkdocs_diataxis.t tests/unit_docs_tutorials_howtos.t"
+assert "prove -v tests/unit_mkdocs_diataxis.t tests/unit_docs_tutorials_howtos.t tests/unit_doc_commands_sync.t" in ci_runs, (
+    "docs-ci must run prove -v tests/unit_mkdocs_diataxis.t tests/unit_docs_tutorials_howtos.t tests/unit_doc_commands_sync.t"
 )
 assert any(
     "markdownlint-cli2-action@" in str(s.get("uses", ""))
@@ -589,7 +630,7 @@ subtest 'Subtest 6: Live mkdocs build --strict smoke test' => sub {
     my $mkdocs_bin  = ( -f $venv_mkdocs && -x $venv_mkdocs ) ? $venv_mkdocs : has_binary('mkdocs');
 
   SKIP: {
-        skip 'mkdocs not available in test environment (chroot/sbuild safe skip)', 11 unless defined $mkdocs_bin;
+        skip 'mkdocs not available in test environment (chroot/sbuild safe skip)', 13 unless defined $mkdocs_bin;
 
         my $tmp_site = tempdir( CLEANUP => 1 );
         my $config   = File::Spec->catfile( $PROJECT_ROOT, 'mkdocs.yml' );
@@ -607,6 +648,7 @@ subtest 'Subtest 6: Live mkdocs build --strict smoke test' => sub {
             File::Spec->catfile( '02-how-to-guides', 'index.html' ),
             File::Spec->catfile( '03-reference',     'index.html' ),
             File::Spec->catfile( '04-explanation',   'index.html' ),
+            File::Spec->catfile( '03-reference',     'architecture-specs', 'capabilities-and-indicators', 'index.html' ),
             File::Spec->catfile( '03-reference',     'releases', 'index.html' ),
             File::Spec->catfile( '03-reference',     'releases', 'v2.9.4', 'index.html' ),
         );
@@ -618,13 +660,15 @@ subtest 'Subtest 6: Live mkdocs build --strict smoke test' => sub {
 
         my $home_html = slurp_raw( File::Spec->catfile( $tmp_site, 'index.html' ) );
         my $rel_html  = slurp_raw( File::Spec->catfile( $tmp_site, '03-reference', 'releases', 'index.html' ) );
+        my $cap_html  = slurp_raw( File::Spec->catfile( $tmp_site, '03-reference', 'architecture-specs', 'capabilities-and-indicators', 'index.html' ) );
         my $curr_ver  = slurp_raw( File::Spec->catfile( $PROJECT_ROOT, 'CURRENT_VERSION.txt' ) );
         $curr_ver =~ s/^\s+|\s+$//g;
 
         like( $home_html, qr/\Q$curr_ver\E/, 'Root index.html renders CURRENT_VERSION value' );
+        like( $cap_html,  qr/Live Metric/,   'capabilities-and-indicators renders AUTO_INDICATORS_SUMMARY table' );
         unlike(
-            $home_html . $rel_html,
-            qr/<!--\s*(?:CURRENT_VERSION|AUTO_RELEASES_TABLE|INCLUDE_SOURCE:)/,
+            $home_html . $rel_html . $cap_html,
+            qr/<!--\s*(?:CURRENT_VERSION|AUTO_RELEASES_TABLE|AUTO_INDICATORS_SUMMARY|INCLUDE_SOURCE:)/,
             'No unexpanded hook tokens remain in built HTML'
         );
     }
@@ -692,12 +736,15 @@ subtest 'Subtest 8: audit_specifications.pl emits resolvable relative links with
     like( $gen_md, qr{\|\s*none\s*\|}, 'Generated matrix preserves literal none without broken link' );
     unlike( $gen_md, qr{\[none\]\(\.\./none\)}, 'Generated matrix does not emit broken ../none link' );
 
-    # 8a-ii. Verify audit_specifications.pl rejects workstation file:// URIs while ignoring inline code spans
+    # 8a-ii. Verify audit_specifications.pl rejects workstation file:// URIs while ignoring inline code spans (single/double backticks) and tilde fences
     my $bad_spec = File::Spec->catfile( $spec_dir, 'bad_uri_spec.md' );
     open my $bsfh, '>', $bad_spec or die "open $bad_spec: $!";
     print $bsfh "---\ntest_file: none\n---\n# Specification: Bad URI\n\n## Goal\n"
       . "See [mt](file:///MySQLTuner-perl/mysqltuner.pl), [home](file:///home/user/local.md), "
-      . "`a` [between](file:///between.md) `b`, and `[code](file:///ignored.md)`.\n\n"
+      . "`a` [between](file:///between.md) `b`, `[code](file:///ignored.md)`, "
+      . "``[double](file:///ignored_double.md)``, ``x`` [between2](file:///between2.md) ``y``.\n\n"
+      . "~~~\n    ~~~\n[in_tilde](file:///ignored_tilde.md)\n~~~\n\n"
+      . "[after_tilde](file:///after_tilde.md)\n\n"
       . "## Verification\nRun prove.\n";
     close $bsfh;
     my $bad_audit_out = do {
@@ -710,7 +757,11 @@ subtest 'Subtest 8: audit_specifications.pl emits resolvable relative links with
     like( $bad_audit_out, qr/Forbidden file:\/\/ URI 'file:\/\/\/MySQLTuner-perl\/mysqltuner\.pl'/, 'audit_specifications.pl rejects file:///MySQLTuner-perl/ URI' );
     like( $bad_audit_out, qr/Forbidden file:\/\/ URI 'file:\/\/\/home\/user\/local\.md'/, 'audit_specifications.pl rejects arbitrary workstation file:// URI' );
     like( $bad_audit_out, qr/Forbidden file:\/\/ URI 'file:\/\/\/between\.md'/, 'audit_specifications.pl catches file:// URI between backtick spans' );
+    like( $bad_audit_out, qr/Forbidden file:\/\/ URI 'file:\/\/\/between2\.md'/, 'audit_specifications.pl catches file:// URI between double-backtick spans' );
+    like( $bad_audit_out, qr/Forbidden file:\/\/ URI 'file:\/\/\/after_tilde\.md'/, 'audit_specifications.pl catches file:// URI after closing tilde fence' );
     unlike( $bad_audit_out, qr/file:\/\/\/ignored\.md/, 'audit_specifications.pl ignores file:// URI inside inline code span' );
+    unlike( $bad_audit_out, qr/file:\/\/\/ignored_double\.md/, 'audit_specifications.pl ignores file:// URI inside double-backtick code span' );
+    unlike( $bad_audit_out, qr/file:\/\/\/ignored_tilde\.md/, 'audit_specifications.pl ignores file:// URI inside tilde code fence' );
 
     # 8b. Verify every relative Markdown link in documentation/QUALITY_AND_TESTING.md resolves on disk
     my $qa_dir  = File::Spec->catdir( $PROJECT_ROOT, 'documentation' );
@@ -783,7 +834,7 @@ subtest 'Subtest 9: Offline Mermaid PNG fallbacks and hardened check_doc_links.p
         ok( $found_mmd >= 1, "At least one column-0 Mermaid block checked in $md" );
     }
 
-    # Verify check_doc_links.pl actively rejects file:// URIs (including file:///path), dead path/ links, and ../MySQLTuner-perl/ links
+    # Verify check_doc_links.pl actively rejects file:// URIs, dead links, while ignoring single/double backticks and tilde fences
     my $adv_dir = tempdir( CLEANUP => 1 );
     my $bad_md  = File::Spec->catfile( $adv_dir, 'bad_uri.md' );
     open my $bfh, '>', $bad_md or die "open $bad_md: $!";
@@ -793,7 +844,11 @@ subtest 'Subtest 9: Offline Mermaid PNG fallbacks and hardened check_doc_links.p
       . "[BypassDead](path/nonexistent.md)\n"
       . "[Broken](../MySQLTuner-perl/mysqltuner.pl)\n"
       . "`a` [Between](file:///between.md) `b`\n"
-      . "`[CodeSpan](file:///ignored.md)`\n";
+      . "`[CodeSpan](file:///ignored.md)`\n"
+      . "``[DoubleCode](file:///ignored_double.md)``\n"
+      . "``x`` [BetweenDouble](file:///between2.md) ``y``\n"
+      . "~~~\n    ~~~\n[InTilde](file:///ignored_tilde.md)\n~~~\n"
+      . "[AfterTilde](file:///after_tilde.md)\n";
     close $bfh;
     my $link_bin = File::Spec->catfile( $PROJECT_ROOT, 'build', 'check_doc_links.pl' );
     my $adv_out = do {
@@ -804,9 +859,13 @@ subtest 'Subtest 9: Offline Mermaid PNG fallbacks and hardened check_doc_links.p
     like( $adv_out, qr/Forbidden file:\/\/ URI 'file:\/\/\/mysqltuner\.pl'/, 'check_doc_links.pl reports forbidden file:///mysqltuner.pl URI' );
     like( $adv_out, qr/Forbidden file:\/\/ URI 'file:\/\/\/path\/to\/local\.md'/, 'check_doc_links.pl reports forbidden file:///path/ URI without bypass' );
     like( $adv_out, qr/Forbidden file:\/\/ URI 'file:\/\/\/between\.md'/, 'check_doc_links.pl catches file:// URI between backtick spans' );
+    like( $adv_out, qr/Forbidden file:\/\/ URI 'file:\/\/\/between2\.md'/, 'check_doc_links.pl catches file:// URI between double-backtick spans' );
+    like( $adv_out, qr/Forbidden file:\/\/ URI 'file:\/\/\/after_tilde\.md'/, 'check_doc_links.pl catches file:// URI after closing tilde fence' );
     like( $adv_out, qr/Dead link 'path\/nonexistent\.md'/, 'check_doc_links.pl reports dead path/ link without bypass' );
     like( $adv_out, qr/Dead link '\.\.\/MySQLTuner-perl\/mysqltuner\.pl'/, 'check_doc_links.pl reports dead ../MySQLTuner-perl/ link' );
     unlike( $adv_out, qr/file:\/\/\/ignored\.md/, 'check_doc_links.pl ignores file:// URI inside inline code span' );
+    unlike( $adv_out, qr/file:\/\/\/ignored_double\.md/, 'check_doc_links.pl ignores file:// URI inside double-backtick code span' );
+    unlike( $adv_out, qr/file:\/\/\/ignored_tilde\.md/, 'check_doc_links.pl ignores file:// URI inside tilde code fence' );
 };
 
 # ===========================================================================

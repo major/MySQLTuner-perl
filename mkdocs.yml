@@ -120,5 +120,6 @@ nav:
       - Design Decisions:
           - ADR-001 Single-File Perl Architecture: 04-explanation/design-decisions/adr-001-single-file-zero-dependency.md
           - ADR-002 Versioned Documentation Architecture: 04-explanation/design-decisions/adr-002-versioned-documentation-architecture.md
+          - ADR-003 Multilingual Documentation Strategy: 04-explanation/design-decisions/adr-003-multilingual-documentation-strategy.md
       - Deep Dives:
           - Health Score & Version Rift: 04-explanation/deep-dives/health-score-and-version-rift.md

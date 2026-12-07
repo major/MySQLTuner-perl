@@ -18,6 +18,15 @@ Keeping operator runbooks, conceptual architecture, and CLI reference tables
 synchronized across releases required a static, version-aware publishing
 pipeline deployable to `https://mysqltuner.lightpath.fr/` on IONOS SFTP hosting.
 
+```mermaid
+flowchart LR
+    Docs["docs/ + Root Sources"] -->|"mkdocs_hooks.py"| Build["mkdocs build --strict"]
+    Build -->|"mike (redirect aliases)"| Site["docs-site Branch<br/>(latest, vX.Y.Z, dev)"]
+    Site -->|"SFTP + docs_htaccess"| Host["IONOS Static Hosting"]
+```
+
+![Versioned documentation pipeline](../../assets/diagrams/adr-002-versioned-docs-pipeline.png)
+
 ## Options Considered and Trade-Offs
 
 | Option | Genre Clarity | Release Versioning | Shared Hosting Compatibility (IONOS SFTP) | Verdict |

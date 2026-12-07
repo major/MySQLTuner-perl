@@ -305,7 +305,7 @@ docs-install:
 	$(VENV_DOCS)/bin/pip install -r requirements-docs.txt
 
 docs-check:
-	python3 build/check_diataxis_docs.py docs --strict --mkdocs-config mkdocs.yml
+	python3 build/check_diataxis_docs.py docs --strict --check-clarity --check-mermaid-png --check-ste --mkdocs-config mkdocs.yml
 
 docs-build:
 	@if [ -x "$(VENV_DOCS)/bin/mkdocs" ]; then \

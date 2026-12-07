@@ -17,6 +17,16 @@ packages is prohibited or impractical.
 MySQLTuner's core mission requires a single portable artifact. Operators copy
 the script onto any host, and security teams audit it before execution.
 
+```mermaid
+flowchart LR
+    Core["mysqltuner.pl<br/>(Single File + Perl Core Only)"]
+    Core -->|"execute_system_command()"| DB["mysql / mariadb CLI<br/>(Local, SSH, or Container)"]
+    MCP["build/mcp_server.py<br/>(Isolated Python stdlib Wrapper)"]
+    MCP -->|"--agent-json"| Core
+```
+
+![Single-file architecture boundaries](../../assets/diagrams/adr-001-architecture-boundary.png)
+
 ## Options Considered and Trade-Offs
 
 | Option | Deployment Friction | Security Auditability | Maintenance Ergonomics | Verdict |

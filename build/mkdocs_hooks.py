@@ -11,9 +11,11 @@
 from __future__ import annotations
 
 import atexit
+import json
 import posixpath
 import re
 import shutil
+import subprocess
 import tempfile
 from pathlib import Path
 from typing import Any
@@ -35,10 +37,11 @@ ALLOWED_INCLUDE_SOURCES = frozenset(
 )
 
 _SEMVER_RE = re.compile(r"v?(\d+)\.(\d+)\.(\d+)")
-_FENCE_RE = re.compile(r"^\s*(`{3,}|~{3,})")
+_FENCE_RE = re.compile(r"^\s{0,3}(`{3,}|~{3,})")
 _LINK_RE = re.compile(r"(!?\[[^\]]*\])\(([^)\n]+)\)")
 _CURRENT_VERSION_RE = re.compile(r"<!--\s*CURRENT_VERSION\s*-->")
 _AUTO_RELEASES_TABLE_RE = re.compile(r"<!--\s*AUTO_RELEASES_TABLE\s*-->")
+_AUTO_INDICATORS_SUMMARY_RE = re.compile(r"<!--\s*AUTO_INDICATORS_SUMMARY\s*-->")
 _INCLUDE_SOURCE_RE = re.compile(r"<!--\s*INCLUDE_SOURCE:\s*([^\n>]+?)\s*-->")
 _RELEASE_DATE_RE = re.compile(r"^\*\*Date\*\*:\s*(\d{4}-\d{2}-\d{2})\b", re.MULTILINE)
 _CHANGELOG_HEADER_RE = re.compile(r"^\s*(\d+\.\d+\.\d+)\s+(\d{4}-\d{2}-\d{2})\s*$")
@@ -86,7 +89,7 @@ def _transform_outside_code(text: str, transform_fn: Any) -> str:
         stripped = line.rstrip("\r\n")
         if fence_char is not None:
             out_lines.append(line)
-            if re.match(rf"^\s*{re.escape(fence_char)}{{{fence_len},}}\s*$", stripped):
+            if re.match(rf"^\s{{0,3}}{re.escape(fence_char)}{{{fence_len},}}\s*$", stripped):
                 fence_char = None
                 fence_len = 0
             continue
@@ -385,6 +388,56 @@ def _load_current_version(repo_root: Path) -> str:
     return version_file.read_text(encoding="utf-8").strip()
 
 
+def _load_indicators_summary(repo_root: Path) -> dict[str, Any]:
+    """Execute perl mysqltuner.pl --list-indicators --json and return parsed JSON."""
+    script_path = repo_root / "mysqltuner.pl"
+    if not script_path.is_file():
+        raise RuntimeError(f"mysqltuner.pl not found at expected path: {script_path}")
+
+    perl_bin = shutil.which("perl")
+    if perl_bin is None:
+        raise RuntimeError("perl executable not found in PATH for --list-indicators --json")
+    proc = subprocess.run(
+        [perl_bin, str(script_path), "--list-indicators", "--json"],
+        cwd=str(repo_root),
+        capture_output=True,
+        text=True,
+        encoding="utf-8",
+        errors="replace",
+        timeout=30,
+        check=False,
+    )
+    if proc.returncode != 0:
+        raise RuntimeError(
+            f"Failed to execute mysqltuner.pl --list-indicators --json (exit {proc.returncode}): "
+            f"{proc.stderr.strip()}"
+        )
+
+    data = json.loads(proc.stdout)
+    if not isinstance(data, dict) or not isinstance(data.get("summary"), dict):
+        raise RuntimeError("Invalid JSON schema returned by mysqltuner.pl --list-indicators --json")
+    return data
+
+
+def _build_indicators_summary(repo_root: Path) -> str:
+    """Render live indicator counts from mysqltuner.pl --list-indicators --json."""
+    data = _load_indicators_summary(repo_root)
+    version = str(data.get("version", "unknown"))
+    summary = data["summary"]
+    rows = [
+        "| Live Metric | Count | JSON Field |",
+        "| :--- | :--- | :--- |",
+        f"| Script Version | `{version}` | `version` |",
+        f"| Total Indicators | `{summary.get('total', 0)}` | `summary.total` |",
+        f"| Efficiency Checks (`OK`) | `{summary.get('good', 0)}` | `summary.good` |",
+        f"| Risk Detections (`WARN`) | `{summary.get('bad', 0)}` | `summary.bad` |",
+        f"| Information Points (`INFO`) | `{summary.get('info', 0)}` | `summary.info` |",
+        f"| Recommendations (`REC`) | `{summary.get('rec', 0)}` | `summary.rec` |",
+        f"| Feature Subroutines | `{summary.get('features', 0)}` | `summary.features` |",
+    ]
+    return "\n".join(rows)
+
+
 def _load_whitelisted_source(repo_root: Path, rel_path: str) -> str:
     """Validate and load an explicitly whitelisted repository Markdown file."""
     cleaned = rel_path.strip()
@@ -411,8 +464,14 @@ def on_page_markdown(
     config: dict[str, Any],
     files: Any,
 ) -> str:
-    """Expand version, release table, and whitelisted include tokens outside code spans."""
+    """Expand version, release table, indicator summary, and whitelisted include tokens."""
     repo_root = _get_repo_root(config)
+
+    page_file = getattr(page, "file", None) if page is not None else None
+    src_uri = getattr(page_file, "src_uri", "") if page_file is not None else ""
+    if src_uri and not re.match(r"^03-reference/releases/v\d+\.\d+\.\d+\.md$", src_uri):
+        rel_source_dir = posixpath.dirname(posixpath.join("docs", src_uri))
+        markdown = sanitize_legacy_markdown(markdown, rel_source_dir=rel_source_dir)
 
     def _replace_tokens(segment: str) -> str:
         if "<!--" not in segment:
@@ -425,6 +484,10 @@ def on_page_markdown(
         if _AUTO_RELEASES_TABLE_RE.search(segment):
             table = _build_releases_table(repo_root)
             segment = _AUTO_RELEASES_TABLE_RE.sub(lambda _: table, segment)
+
+        if _AUTO_INDICATORS_SUMMARY_RE.search(segment):
+            summary_md = _build_indicators_summary(repo_root)
+            segment = _AUTO_INDICATORS_SUMMARY_RE.sub(lambda _: summary_md, segment)
 
         if _INCLUDE_SOURCE_RE.search(segment):
             segment = _INCLUDE_SOURCE_RE.sub(

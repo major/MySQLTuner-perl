@@ -39,6 +39,50 @@ if ($ENV{MYSQLTUNER_STRICT_ALL}) {
     }
 }
 
+sub _strip_inline_code {
+    my ($line) = @_;
+    return $line if index( $line, '`' ) == -1;
+
+    my $out = '';
+    my $i   = 0;
+    my $n   = length($line);
+    while ( $i < $n ) {
+        if ( substr( $line, $i, 1 ) ne '`' ) {
+            $out .= substr( $line, $i, 1 );
+            $i++;
+            next;
+        }
+        my $tick_len = 0;
+        $tick_len++ while ( $i + $tick_len < $n && substr( $line, $i + $tick_len, 1 ) eq '`' );
+
+        my $search = $i + $tick_len;
+        my $close  = -1;
+        while ( $search < $n ) {
+            if ( substr( $line, $search, 1 ) ne '`' ) {
+                $search++;
+                next;
+            }
+            my $run_len = 0;
+            $run_len++ while ( $search + $run_len < $n && substr( $line, $search + $run_len, 1 ) eq '`' );
+            if ( $run_len == $tick_len ) {
+                $close = $search + $run_len;
+                last;
+            }
+            $search += $run_len;
+        }
+
+        if ( $close != -1 ) {
+            $out .= ' ';
+            $i = $close;
+        }
+        else {
+            $out .= substr( $line, $i, $tick_len );
+            $i += $tick_len;
+        }
+    }
+    return $out;
+}
+
 for my $file (sort @spec_files) {
     my $filepath = "$spec_dir/$file";
     open(my $fh, '<', $filepath) or die "Cannot read $filepath: $!";
@@ -90,15 +134,26 @@ for my $file (sort @spec_files) {
     }
 
     # 3. Reject workstation-specific file:// URIs outside code fences and inline code spans
-    my $in_code_block = 0;
+    my $fence_char;
+    my $fence_len = 0;
     for my $line ( split /\r?\n/, $content ) {
-        if ( $line =~ /^\s*```/ ) {
-            $in_code_block = !$in_code_block;
+        if ( defined $fence_char ) {
+            if ( $line =~ /^\s{0,3}\Q$fence_char\E{$fence_len,}\s*$/ ) {
+                undef $fence_char;
+                $fence_len = 0;
+            }
             next;
         }
-        next if $in_code_block;
-        my $scan_line = $line;
-        $scan_line =~ s/`([^`]*)`/index($1, '](') >= 0 ? '' : "`$1`"/ge;
+        if ( $line =~ /^\s{0,3}(`{3,}|~{3,})(.*)$/ ) {
+            my ( $marker, $info ) = ( $1, $2 );
+            my $ch = substr( $marker, 0, 1 );
+            if ( $ch eq '~' || index( $info, '`' ) == -1 ) {
+                $fence_char = $ch;
+                $fence_len  = length($marker);
+                next;
+            }
+        }
+        my $scan_line = _strip_inline_code($line);
         while ( $scan_line =~ /\[[^\]]+\]\(([^)]+)\)/g ) {
             my $link = $1;
             if ( $link =~ /^file:/i ) {
