@@ -1240,11 +1240,15 @@ sub debugprint {
 }
 
 sub redwrap {
-    return ( $opt{nocolor} == 0 ) ? "\e[0;31m" . $_[0] . "\e[0m" : $_[0];
+    return ( ( $opt{nocolor} // 0 ) == 0 )
+      ? "\e[0;31m" . $_[0] . "\e[0m"
+      : $_[0];
 }
 
 sub greenwrap {
-    return ( $opt{nocolor} == 0 ) ? "\e[0;32m" . $_[0] . "\e[0m" : $_[0];
+    return ( ( $opt{nocolor} // 0 ) == 0 )
+      ? "\e[0;32m" . $_[0] . "\e[0m"
+      : $_[0];
 }
 
 sub cmdprint {
@@ -2754,6 +2758,60 @@ sub _shell_quote {
     return "'$val'";
 }
 
+# Shell-quote $val unless it is a non-empty plain path/host/port token free of shell metacharacters.
+sub _shell_quote_safe {
+    my ($val) = @_;
+    $val //= '';
+    return $val if $val =~ m{\A[a-zA-Z0-9._:/][a-zA-Z0-9._:/-]*\z};
+    if ($is_win) {
+        $val =~ s/["\r\n%&|<>^]/ /g;
+        return qq{"$val"};
+    }
+    return _shell_quote($val);
+}
+
+# Open a streaming plain or Core-Perl-gzip dump writer, returning ($actual_path, $is_compressed, $fh, $close_cb).
+sub _open_dump_writer {
+    my ( $path, $want_gzip ) = @_;
+    if ($want_gzip) {
+        if ( eval { require IO::Compress::Gzip; 1 } ) {
+            my $gz_path = $path . '.gz';
+            my $z       = IO::Compress::Gzip->new($gz_path)
+              or die
+"Could not open gzip output '$gz_path': $IO::Compress::Gzip::GzipError";
+            return (
+                $gz_path, 1, $z,
+                sub {
+                    $z->close()
+                      or die
+"Could not close gzip output '$gz_path': $IO::Compress::Gzip::GzipError";
+                }
+            );
+        }
+        warn
+          "IO::Compress::Gzip unavailable; writing uncompressed dump '$path'";
+    }
+    open( my $fh, '>', $path )
+      or die "Could not open file '$path': $!";
+    return (
+        $path, 0, $fh,
+        sub {
+            close($fh) or die "Could not close file '$path': $!";
+        }
+    );
+}
+
+# Write plain or gzip-compressed dump output using Core Perl IO::Compress::Gzip or 3-arg open().
+sub _write_dump_output {
+    my ( $path, $content, $want_gzip ) = @_;
+    $content //= '';
+    my ( $actual_path, $is_compressed, $fh, $close_cb ) =
+      _open_dump_writer( $path, $want_gzip );
+    print {$fh} $content;
+    $close_cb->();
+    return ( $actual_path, $is_compressed );
+}
+
 sub _sql_escape_literal {
     my ($val) = @_;
     $val //= '';
@@ -2866,7 +2924,8 @@ sub infoprintml {
 
 sub infoprintcmd {
     cmdprint "@_";
-    infoprintml( grep { /\S/ } `@_ 2>&1` );
+    my @output = execute_system_command("@_");
+    infoprintml( grep { /\S/ } @output );
 }
 
 sub get_time {
@@ -4758,18 +4817,21 @@ sub mysql_setup {
 
     # Are we being asked to connect via a socket?
     if ( $opt{socket} ) {
+        my $socket_q = _shell_quote_safe( $opt{socket} );
         if ( $opt{port} ) {
-            $remotestring = " -S $opt{socket} -P $opt{port}";
+            my $port_q = _shell_quote_safe( $opt{port} );
+            $remotestring = " -S $socket_q -P $port_q";
         }
         else {
-            $remotestring = " -S $opt{socket}";
+            $remotestring = " -S $socket_q";
         }
     }
 
     # Are we being asked to connect via a named pipe?
     if ( $opt{pipe} ) {
         if ( $opt{pipe_name} ) {
-            $remotestring = " -W -S $opt{pipe_name}";
+            my $pipe_q = _shell_quote_safe( $opt{pipe_name} );
+            $remotestring = " -W -S $pipe_q";
         }
         else {
             $remotestring = " -W";
@@ -4777,7 +4839,8 @@ sub mysql_setup {
     }
 
     if ( $opt{protocol} ) {
-        $remotestring = " --protocol=$opt{protocol}";
+        my $proto_q = _shell_quote_safe( $opt{protocol} );
+        $remotestring = " --protocol=$proto_q";
     }
 
     # Are we being asked to connect to a remote server?
@@ -4804,9 +4867,12 @@ sub mysql_setup {
             #exit 1;
         }
         infoprint "Performing tests on $opt{host}:$opt{port}";
-        $remotestring = " -h $opt{host} -P $opt{port}";
+        my $host_q = _shell_quote_safe( $opt{host} );
+        my $port_q = _shell_quote_safe( $opt{port} );
+        $remotestring = " -h $host_q -P $port_q";
         if ( $opt{socket} ) {
-            $remotestring .= " -S $opt{socket}";
+            my $socket_q = _shell_quote_safe( $opt{socket} );
+            $remotestring .= " -S $socket_q";
         }
         $doremote = is_remote();
 
@@ -5050,7 +5116,7 @@ sub mysql_setup {
             return 1;
         }
         else {
-            if ( $opt{'noask'} == 1 ) {
+            if ( ( $opt{'noask'} // 0 ) == 1 ) {
                 report_login_failure( "Attempted to use login credentials",
                     $loginstatus );
                 exit 1;
@@ -5278,27 +5344,13 @@ sub select_csv_file {
     my $row_count = scalar(@result);
     my $data_rows = $row_count > 0 ? $row_count - 1 : 0;
 
-    my $actual_file = $tfile;
-    my $gzip_bin    = which('gzip');
-    my $fh;
-    my $is_compressed = 0;
-    my $dir           = dirname($actual_file);
+    my $dir = dirname($tfile);
     if ( $dir && !-d $dir ) {
         my_mkdir_p($dir) or warn "Could not create directory '$dir': $!";
     }
 
-    if ( $opt{'compress-dump'} && $gzip_bin ) {
-        $actual_file .= '.gz';
-        my $escaped_file = $actual_file;
-        $escaped_file =~ s/'/'\\''/g;
-        open( $fh, '|-', "$gzip_bin -c > '$escaped_file'" )
-          or die "Could not open gzip pipe: $!";
-        $is_compressed = 1;
-    }
-    else {
-        open( $fh, '>', $actual_file )
-          or die "Could not open file '$actual_file' $!";
-    }
+    my ( $actual_file, $is_compressed, $fh, $close_cb ) =
+      _open_dump_writer( $tfile, $opt{'compress-dump'} ? 1 : 0 );
 
     for my $l (@result) {
         chomp($l);
@@ -5307,10 +5359,10 @@ sub select_csv_file {
             $field =~ s/"/""/g;
         }
         my $csv_line = join( ',', map { "\"$_\"" } @fields ) . "\n";
-        print $fh $csv_line;
+        print {$fh} $csv_line;
         print $csv_line if $opt{debug};
     }
-    close $fh;
+    $close_cb->();
 
   # [REQ-INFRA-03] Ensure restrictive permissions on exported database artifacts
     chmod( 0600, $actual_file ) if -e $actual_file;
@@ -5790,7 +5842,8 @@ sub get_all_vars {
       ( !is_mariadb() && mysql_version_ge( 8, 0, 22 ) );
     debugprint "MySQL 8.4+/9.x/26.x detection: "
       . ( $is_mysql8_plus ? "YES" : "NO" )
-      . " (Version: $myvar{'version'})";
+      . " (Version: "
+      . ( $myvar{'version'} // 'unknown' ) . ")";
     my $is_mariadb105_plus =
       ( is_mariadb() && mysql_version_ge( 10, 5 ) );
 
@@ -5845,7 +5898,7 @@ sub get_all_vars {
     }
 
     # InnoDB Transaction Info
-    if ( $myvar{'have_innodb'} eq "YES" ) {
+    if ( ( $myvar{'have_innodb'} // '' ) eq "YES" ) {
         if ( mysql_version_ge(5) ) {
             $mycalc{'innodb_active_transactions'} =
               select_one("SELECT COUNT(*) FROM information_schema.INNODB_TRX");
@@ -6534,7 +6587,7 @@ our $cached_other_process_memory;
 
 sub get_other_process_memory {
     return 0 if ( $opt{noprocess} // 0 );
-    return 0 if ( $opt{tbstat} == 0 );
+    return 0 if ( ( $opt{tbstat} // 0 ) == 0 );
     return 0 if $is_win;                    #Windows cmd cannot provide this
     return $cached_other_process_memory if defined $cached_other_process_memory;
 
@@ -7336,7 +7389,7 @@ sub ssl_tls_recommendations {
 
 # Check current session encryption
 # Ssl_cipher session status variable tells us if the current connection is encrypted.
-    my $session_ssl = select_one("SHOW SESSION STATUS LIKE 'Ssl_cipher'");
+    my $session_ssl = select_one("SHOW SESSION STATUS LIKE 'Ssl_cipher'") // '';
     if ( $session_ssl =~ /Ssl_cipher\s+(.*)/ ) {
         my $cipher = $1;
         $cipher =~ s/^\s+|\s+$//g;
@@ -8976,26 +9029,13 @@ sub dump_into_file {
     my $file    = shift;
     my $content = shift;
     if ( defined( $opt{dumpdir} ) && $opt{dumpdir} ne '' && -d $opt{dumpdir} ) {
-        my $actual_file   = "$opt{dumpdir}/$file";
-        my $gzip_bin      = which('gzip');
-        my $is_compressed = 0;
-        my $start_time    = get_time();
-        my $fh;
-        if ( $opt{'compress-dump'} && $gzip_bin && $file =~ /\.csv$/ ) {
-            $actual_file .= '.gz';
-            my $escaped_file = $actual_file;
-            $escaped_file =~ s/'/'\\''/g;
-            open( $fh, '|-', "$gzip_bin -c > '$escaped_file'" )
-              or die "Can't open gzip pipe: $!";
-            $is_compressed = 1;
-        }
-        else {
-            open( $fh, ">$actual_file" ) or die "Can't open $actual_file: $!";
-        }
+        my $target_file = "$opt{dumpdir}/$file";
+        my $start_time  = get_time();
         $content .= "\n"
           if $file =~ /\.csv$/i && length($content) && $content !~ /\n\z/;
-        print $fh $content;
-        close $fh;
+        my $want_gzip = ( $opt{'compress-dump'} && $file =~ /\.csv$/i ) ? 1 : 0;
+        my ( $actual_file, $is_compressed ) =
+          _write_dump_output( $target_file, $content, $want_gzip );
         my $end_time = get_time();
         my $duration = $end_time - $start_time;
 
@@ -9739,11 +9779,11 @@ sub mysql_stats {
       . ", RX: "
       . hr_bytes_rnd( $mystat{'Bytes_received'} ) . ")";
     infoprint "Reads / Writes: "
-      . $mycalc{'pct_reads'} . "% / "
-      . $mycalc{'pct_writes'} . "%";
+      . ( $mycalc{'pct_reads'}  // 0 ) . "% / "
+      . ( $mycalc{'pct_writes'} // 0 ) . "%";
 
     # Binlog Cache
-    if ( $myvar{'log_bin'} eq 'OFF' ) {
+    if ( ( $myvar{'log_bin'} // '' ) eq 'OFF' ) {
         infoprint "Binary logging is disabled";
     }
     else {
@@ -9771,14 +9811,18 @@ sub mysql_stats {
           . hr_bytes( $myvar{'temptable_max_ram'} )
           . " temptable + "
           . hr_bytes( $mycalc{'per_thread_buffers_without_tmp'} )
-          . " per thread ($myvar{'max_connections'} max threads)";
+          . " per thread ("
+          . ( $myvar{'max_connections'} // 0 )
+          . " max threads)";
     }
     else {
         infoprint "Total buffers: "
           . hr_bytes( $mycalc{'server_buffers'} )
           . " global + "
           . hr_bytes( $mycalc{'per_thread_buffers'} )
-          . " per thread ($myvar{'max_connections'} max threads)";
+          . " per thread ("
+          . ( $myvar{'max_connections'} // 0 )
+          . " max threads)";
     }
     my $pf_mem = get_pf_memory();
     infoprint "Performance_schema Max memory usage: " . hr_bytes_rnd($pf_mem);
@@ -9906,7 +9950,7 @@ sub mysql_stats {
           . hr_num( $mystat{'Slow_queries'} ) . "/"
           . hr_num( $mystat{'Questions'} ) . ")";
     }
-    if ( $myvar{'long_query_time'} > 10 ) {
+    if ( defined $myvar{'long_query_time'} && $myvar{'long_query_time'} > 10 ) {
         push( @adjvars, "long_query_time (<= 10)" );
     }
     my $slow_query_log_active = $myvar{'slow_query_log'}
@@ -10011,8 +10055,8 @@ sub mysql_stats {
 
         #return;
     }
-    elsif ($myvar{'query_cache_size'} < 1
-        or $myvar{'query_cache_type'} eq "OFF" )
+    elsif ( ( $myvar{'query_cache_size'} // 0 ) < 1
+        or ( $myvar{'query_cache_type'} // '' ) eq "OFF" )
     {
         goodprint
 "Query cache is disabled by default due to mutex contention on multiprocessor machines.";
@@ -10077,7 +10121,7 @@ sub mysql_stats {
     }
 
     # Sorting
-    if ( $mycalc{'total_sorts'} == 0 ) {
+    if ( ( $mycalc{'total_sorts'} // 0 ) == 0 ) {
         goodprint "No Sort requiring temporary tables";
     }
     elsif ( $mycalc{'pct_temp_sort_table'} > 10 ) {
@@ -10106,7 +10150,7 @@ sub mysql_stats {
     }
 
     # Joins
-    if ( $mycalc{'joins_without_indexes_per_day'} > 250 ) {
+    if ( ( $mycalc{'joins_without_indexes_per_day'} // 0 ) > 250 ) {
         badprint
           "Joins performed without indexes: $mycalc{'joins_without_indexes'}";
         if ( $myvar{'join_buffer_size'} < 4 * 1024 * 1024 ) {
@@ -10132,7 +10176,7 @@ sub mysql_stats {
     }
 
     # Temporary tables
-    if ( $mystat{'Created_tmp_tables'} > 0 ) {
+    if ( ( $mystat{'Created_tmp_tables'} // 0 ) > 0 ) {
         if (   $mycalc{'pct_temp_disk'} > 25
             && $mycalc{'max_tmp_table_size'} < 256 * 1024 * 1024 )
         {
@@ -10240,22 +10284,25 @@ sub mysql_stats {
         infoprint "Thread cache not used with thread pool enabled";
     }
     else {
-        if ( $myvar{'thread_cache_size'} eq 0 ) {
+        if ( ( $myvar{'thread_cache_size'} // '' ) eq 0 ) {
             badprint "Thread cache is disabled";
             push( @generalrec,
                 "Set thread_cache_size to 4 as a starting value" );
             push( @adjvars, "thread_cache_size (start at 4)" );
         }
         else {
-            if ( $mycalc{'thread_cache_hit_rate'} <= 50 ) {
+            if ( ( $mycalc{'thread_cache_hit_rate'} // 0 ) <= 50 ) {
                 badprint
-                  "Thread cache hit rate: $mycalc{'thread_cache_hit_rate'}% ("
+                  "Thread cache hit rate: "
+                  . ( $mycalc{'thread_cache_hit_rate'} // 0 ) . "% ("
                   . hr_num( $mystat{'Threads_created'} )
                   . " created / "
                   . hr_num( $mystat{'Connections'} )
                   . " connections)";
                 push( @adjvars,
-                    "thread_cache_size (> $myvar{'thread_cache_size'})" );
+                        "thread_cache_size (> "
+                      . ( $myvar{'thread_cache_size'} // 0 )
+                      . ")" );
             }
             else {
                 goodprint
@@ -10270,7 +10317,7 @@ sub mysql_stats {
 
     # Table cache
     my $table_cache_var = "";
-    if ( $mystat{'Open_tables'} > 0 ) {
+    if ( ( $mystat{'Open_tables'} // 0 ) > 0 ) {
         if ( $mycalc{'table_cache_hit_rate'} < 20 ) {
 
             unless ( defined( $mystat{'Table_open_cache_hits'} ) ) {
@@ -10397,20 +10444,22 @@ sub mysql_stats {
                   . $myvar{'table_definition_cache'}
                   . ") is in autosizing mode" );
         }
-        elsif ( $myvar{'table_definition_cache'} < $nbtables ) {
+        elsif ( $myvar{'table_definition_cache'} < ( $nbtables // 0 ) ) {
             badprint "table_definition_cache ("
               . $myvar{'table_definition_cache'}
-              . ") is less than number of tables ($nbtables) ";
+              . ") is less than number of tables ("
+              . ( $nbtables // 0 ) . ") ";
             push( @adjvars,
                     "table_definition_cache ("
                   . $myvar{'table_definition_cache'} . ") > "
-                  . $nbtables
+                  . ( $nbtables // 0 )
                   . " or -1 (autosizing if supported)" );
         }
         else {
             goodprint "table_definition_cache ("
               . $myvar{'table_definition_cache'}
-              . ") is greater than number of tables ($nbtables)";
+              . ") is greater than number of tables ("
+              . ( $nbtables // 0 ) . ")";
         }
     }
     else {
@@ -10505,7 +10554,7 @@ sub mysql_stats {
     if ( !mysql_version_ge( 5, 1 ) ) {
         push( @generalrec, "Upgrade to MySQL 5.5+ to use asynchronous write" );
     }
-    elsif ( $myvar{'concurrent_insert'} eq "OFF" ) {
+    elsif ( ( $myvar{'concurrent_insert'} // '' ) eq "OFF" ) {
         push( @generalrec, "Enable concurrent_insert by setting it to 'ON'" );
     }
     elsif ( !$myvar{'concurrent_insert'} ) {
@@ -10550,8 +10599,9 @@ sub mysql_myisam {
       if defined( $mycalc{'total_myisam_indexes'} );
     infoprint " +-- KB Size :" . hr_bytes( $myvar{'key_buffer_size'} );
     infoprint " +-- KB Used Size :"
-      . hr_bytes( $myvar{'key_buffer_size'} -
-          $mystat{'Key_blocks_unused'} * $myvar{'key_cache_block_size'} );
+      . hr_bytes( ( $myvar{'key_buffer_size'} // 0 ) -
+          ( $mystat{'Key_blocks_unused'} // 0 ) *
+          ( $myvar{'key_cache_block_size'} // 0 ) );
     infoprint " +-- KB used :" . $mycalc{'pct_key_buffer_used'} . "%";
     infoprint " +-- Read KB hit rate: $mycalc{'pct_keys_from_mem'}% ("
       . hr_num( $mystat{'Key_read_requests'} )
@@ -10589,10 +10639,11 @@ sub mysql_myisam {
 
         # No queries have run that would use keys
         infoprint "Key buffer used: $mycalc{'pct_key_buffer_used'}% ("
-          . hr_bytes( $myvar{'key_buffer_size'} -
-              $mystat{'Key_blocks_unused'} * $myvar{'key_cache_block_size'} )
+          . hr_bytes( ( $myvar{'key_buffer_size'} // 0 ) -
+              ( $mystat{'Key_blocks_unused'} // 0 ) *
+              ( $myvar{'key_cache_block_size'} // 0 ) )
           . " used / "
-          . hr_bytes( $myvar{'key_buffer_size'} )
+          . hr_bytes( $myvar{'key_buffer_size'} // 0 )
           . " cache)";
         infoprint "No SQL statement based on MyISAM table(s) detected ....";
         return;
@@ -10601,10 +10652,11 @@ sub mysql_myisam {
     # Key buffer usage
     if ( $mycalc{'pct_key_buffer_used'} < 90 ) {
         badprint "Key buffer used: $mycalc{'pct_key_buffer_used'}% ("
-          . hr_bytes( $myvar{'key_buffer_size'} -
-              $mystat{'Key_blocks_unused'} * $myvar{'key_cache_block_size'} )
+          . hr_bytes( ( $myvar{'key_buffer_size'} // 0 ) -
+              ( $mystat{'Key_blocks_unused'} // 0 ) *
+              ( $myvar{'key_cache_block_size'} // 0 ) )
           . " used / "
-          . hr_bytes( $myvar{'key_buffer_size'} )
+          . hr_bytes( $myvar{'key_buffer_size'} // 0 )
           . " cache)";
 
         push(
@@ -10787,28 +10839,7 @@ sub get_pf_memory {
 }
 
 # Recommendations for Performance Schema
-sub mysql_pfs {
-    return if ( $opt{pfstat} == 0 );
-    subheaderprint "Performance schema";
-
-    # Performance Schema
-    debugprint "Performance schema is " . $myvar{'performance_schema'};
-    $myvar{'performance_schema'} = 'OFF'
-      unless defined( $myvar{'performance_schema'} );
-    if ( $myvar{'performance_schema'} eq 'OFF' ) {
-        badprint
-          "Performance_schema should be activated (observability issue).";
-        push( @adjvars, "performance_schema=ON" );
-        push( @generalrec,
-"Performance schema should be activated for better diagnostics and observability"
-        );
-    }
-    if ( $myvar{'performance_schema'} eq 'ON' ) {
-        infoprint "Performance_schema is activated.";
-        debugprint "Performance schema is " . $myvar{'performance_schema'};
-        my $pf_mem = $result{'Performance_schema'}{'memory'} // get_pf_memory();
-        infoprint "Memory used by Performance_schema: " . hr_bytes($pf_mem);
-
+sub mysql_pfs_stage_and_wait_profiling {
         # Audit Performance Schema stage and wait event profiling
         my %pfs_stages;
         my %pfs_waits;
@@ -10852,33 +10883,9 @@ sub mysql_pfs {
         if (@pfs_findings) {
             $result{'PFSStageProfiling'} = \@pfs_findings;
         }
-    }
+}
 
-    unless ( grep /^sys$/, select_array("SHOW DATABASES") ) {
-        infoprint "Sys schema is not installed.";
-        push( @generalrec,
-            is_mariadb()
-            ? "Consider installing Sys schema from https://github.com/FromDual/mariadb-sys for MariaDB"
-            : "Consider installing Sys schema from https://github.com/mysql/mysql-sys for MySQL"
-        ) unless ( mysql_version_le( 5, 6 ) );
-
-        return;
-    }
-    infoprint "Sys schema is installed.";
-    return if ( $opt{pfstat} == 0 or $myvar{'performance_schema'} ne 'ON' );
-
-    infoprint "Sys schema Version: "
-      . select_one("select sys_version from sys.version");
-
-    # System databases excluded from schema-aware PFS queries
-    # Ref: Client feedback - filter system noise from statement analysis
-    my $sys_db_filter_db =
-"(db IS NULL OR db NOT IN ('mysql', 'information_schema', 'performance_schema', 'sys'))";
-    my $sys_db_filter_ts =
-"(table_schema IS NULL OR table_schema NOT IN ('mysql', 'information_schema', 'performance_schema', 'sys'))";
-    my $sys_db_filter_os =
-"(object_schema IS NULL OR object_schema NOT IN ('mysql', 'information_schema', 'performance_schema', 'sys'))";
-
+sub mysql_pfs_sys_user_metrics {
     # Top user per connection
     subheaderprint "Performance schema: Top 5 user per connection";
     my $nbL = 1;
@@ -11014,6 +11021,11 @@ sub mysql_pfs {
     infoprint "No information found or indicators deactivated."
       if ( $nbL == 1 );
 
+}
+
+sub mysql_pfs_sys_host_metrics {
+    my ( $sys_db_filter_db ) = @_;
+    my $nbL = 1;
     # Top host per connection
     subheaderprint "Performance schema: Top 5 host per connection";
     $nbL = 1;
@@ -11149,6 +11161,10 @@ sub mysql_pfs {
     infoprint "No information found or indicators deactivated."
       if ( $nbL == 1 );
 
+}
+
+sub mysql_pfs_io_and_stages {
+    my $nbL = 1;
     # Top IO type order by total io
     subheaderprint "Performance schema: Top IO type order by total io";
     $nbL = 1;
@@ -11240,6 +11256,11 @@ sub mysql_pfs {
       if ( $nbL == 1 );
 
     # Top host per table scans
+}
+
+sub mysql_pfs_innodb_and_threads {
+    my ( $sys_db_filter_os ) = @_;
+    my $nbL = 1;
     subheaderprint "Performance schema: Top 5 host per table scans";
     $nbL = 1;
     for my $lQuery (
@@ -11329,6 +11350,11 @@ sub mysql_pfs {
     infoprint "No information found or indicators deactivated."
       if ( $nbL == 1 );
 
+}
+
+sub mysql_pfs_statements {
+    my ( $sys_db_filter_db ) = @_;
+    my $nbL = 1;
     # High Cost SQL statements
     subheaderprint "Performance schema: Top 15 Most latency statements";
     $nbL = 1;
@@ -11464,6 +11490,11 @@ sub mysql_pfs {
     infoprint "No information found or indicators deactivated."
       if ( $nbL == 1 );
 
+}
+
+sub mysql_pfs_unused_and_full_scans {
+    my ( $sys_db_filter_os ) = @_;
+    my $nbL = 1;
     # Unused Indexes
     subheaderprint "Performance schema: Unused indexes";
     $nbL = 1;
@@ -11475,6 +11506,9 @@ sub mysql_pfs {
     {
         infoprint " +-- $nbL: $lQuery";
         my ( $schema, $table, $index ) = $lQuery =~ /^(.*?)\.(.*?)\s\((.*?)\)$/;
+        $schema //= '';
+        $table  //= '';
+        $index  //= '';
         push(
             @modeling,
             {
@@ -11514,6 +11548,10 @@ sub mysql_pfs {
       if ( $nbL == 1 );
 
     # Latest file IO by latency
+}
+
+sub mysql_pfs_file_and_wait_io {
+    my $nbL = 1;
     subheaderprint "Performance schema: Latest File IO by latency";
     $nbL = 1;
     for my $lQuery (
@@ -11678,6 +11716,11 @@ sub mysql_pfs {
     infoprint "No information found or indicators deactivated."
       if ( $nbL == 1 );
 
+}
+
+sub mysql_pfs_index_and_table_latency {
+    my ( $sys_db_filter_ts, $sys_db_filter_os ) = @_;
+    my $nbL = 1;
     #schema_index_statistics
     # TOP 15 most read index
     subheaderprint "Performance schema: Top 15 most read indexes";
@@ -11899,6 +11942,11 @@ sub mysql_pfs {
         infoprint "No information found or indicators deactivated.";
     }
 
+}
+
+sub mysql_pfs_buffer_and_query_stats {
+    my ( $sys_db_filter_db, $sys_db_filter_ts, $sys_db_filter_os ) = @_;
+    my $nbL = 1;
     subheaderprint "Performance schema: Table not using InnoDB buffer";
     $nbL = 1;
     for my $lQuery (
@@ -12072,6 +12120,11 @@ sub mysql_pfs {
     infoprint "No information found or indicators deactivated."
       if ( $nbL == 1 );
 
+}
+
+sub mysql_pfs_sort_and_temp_queries {
+    my ( $sys_db_filter_db ) = @_;
+    my $nbL = 1;
     subheaderprint "Performance schema: Top 20 queries with sort";
     $nbL = 1;
     for my $lQuery (
@@ -12264,6 +12317,10 @@ sub mysql_pfs {
     infoprint "No information found or indicators deactivated."
       if ( $nbL == 1 );
 
+}
+
+sub mysql_pfs_events_waits_summary {
+    my $nbL = 1;
 ##################################################################################
     #wait_classes_global_by_latency
 
@@ -12361,6 +12418,70 @@ sub mysql_pfs {
     infoprint "No information found or indicators deactivated."
       if ( $nbL == 1 );
 
+}
+
+sub mysql_pfs {
+    return if ( $opt{pfstat} == 0 );
+    subheaderprint "Performance schema";
+
+    # Performance Schema
+    $myvar{'performance_schema'} = 'OFF'
+      unless defined( $myvar{'performance_schema'} );
+    debugprint "Performance schema is " . $myvar{'performance_schema'};
+    if ( $myvar{'performance_schema'} eq 'OFF' ) {
+        badprint
+          "Performance_schema should be activated (observability issue).";
+        push( @adjvars, "performance_schema=ON" );
+        push( @generalrec,
+"Performance schema should be activated for better diagnostics and observability"
+        );
+    }
+    if ( $myvar{'performance_schema'} eq 'ON' ) {
+        infoprint "Performance_schema is activated.";
+        debugprint "Performance schema is " . $myvar{'performance_schema'};
+        my $pf_mem = $result{'Performance_schema'}{'memory'} // get_pf_memory();
+        infoprint "Memory used by Performance_schema: " . hr_bytes($pf_mem);
+
+        mysql_pfs_stage_and_wait_profiling();
+    }
+
+    unless ( grep /^sys$/, select_array("SHOW DATABASES") ) {
+        infoprint "Sys schema is not installed.";
+        push( @generalrec,
+            is_mariadb()
+            ? "Consider installing Sys schema from https://github.com/FromDual/mariadb-sys for MariaDB"
+            : "Consider installing Sys schema from https://github.com/mysql/mysql-sys for MySQL"
+        ) unless ( mysql_version_le( 5, 6 ) );
+
+        return;
+    }
+    infoprint "Sys schema is installed.";
+    return if ( $opt{pfstat} == 0 or $myvar{'performance_schema'} ne 'ON' );
+
+    infoprint "Sys schema Version: "
+      . select_one("select sys_version from sys.version");
+
+    # System databases excluded from schema-aware PFS queries
+    # Ref: Client feedback - filter system noise from statement analysis
+    my $sys_db_filter_db =
+"(db IS NULL OR db NOT IN ('mysql', 'information_schema', 'performance_schema', 'sys'))";
+    my $sys_db_filter_ts =
+"(table_schema IS NULL OR table_schema NOT IN ('mysql', 'information_schema', 'performance_schema', 'sys'))";
+    my $sys_db_filter_os =
+"(object_schema IS NULL OR object_schema NOT IN ('mysql', 'information_schema', 'performance_schema', 'sys'))";
+
+    mysql_pfs_sys_user_metrics();
+    mysql_pfs_sys_host_metrics($sys_db_filter_db);
+    mysql_pfs_io_and_stages();
+    mysql_pfs_innodb_and_threads($sys_db_filter_os);
+    mysql_pfs_statements($sys_db_filter_db);
+    mysql_pfs_unused_and_full_scans($sys_db_filter_os);
+    mysql_pfs_file_and_wait_io();
+    mysql_pfs_index_and_table_latency( $sys_db_filter_ts, $sys_db_filter_os );
+    mysql_pfs_buffer_and_query_stats( $sys_db_filter_db, $sys_db_filter_ts,
+        $sys_db_filter_os );
+    mysql_pfs_sort_and_temp_queries($sys_db_filter_db);
+    mysql_pfs_events_waits_summary();
 }
 
 # Recommendations for Aria Engine
@@ -14141,7 +14262,7 @@ sub mysql_innodb {
         }
 
         # InnoDB Buffer Pool Size > 1Go
-        if ( $myvar{'innodb_buffer_pool_size'} > 1024 * 1024 * 1024 ) {
+        if ( ( $myvar{'innodb_buffer_pool_size'} // 0 ) > 1024 * 1024 * 1024 ) {
 
 # InnoDB Buffer Pool Size / 1Go = InnoDB Buffer Pool Instances limited to 64 max.
 
@@ -16375,884 +16496,1004 @@ sub _serialize_to_json {
     return JSON::PP->new->utf8->canonical->allow_nonref->encode($data);
 }
 
-sub dump_result {
-    if ( $opt{'agent-json'} ) {
-        my @findings;
-        foreach my $adj (@adjvars) {
-            my $var_name   = '';
-            my $raw_target = '';
-            if (
-                $adj =~ /^SET\s+(?:GLOBAL\s+)?([a-zA-Z0-9_\.-]+)\s*=\s*(.+)$/i )
-            {
-                $var_name   = $1;
-                $raw_target = $2;
-            }
-            elsif ( $adj =~ /^([a-zA-Z0-9_\.-]+)\s*=\s*(.+)$/ ) {
-                $var_name   = $1;
-                $raw_target = $2;
-            }
-            elsif ( $adj =~ /^([a-zA-Z0-9_\.-]+)\s*(\(.*)$/ ) {
-                $var_name   = $1;
-                $raw_target = $2;
-            }
-            elsif ( $adj =~ /^([a-zA-Z0-9_\.-]+)\s*[<>=]+\s*(.+)$/ ) {
-                $var_name   = $1;
-                $raw_target = $2;
-            }
-            else {
-                next;
-            }
-
-            # Filter sysctl and Galera keys with dots in variable name
-            next if !defined($var_name) || $var_name eq '' || $var_name =~ /\./;
-
-            my $target_val = clean_tuning_value($raw_target);
-            next if $target_val eq '' || $var_name eq '';
-
-            my $current_val = $myvar{$var_name} // '';
-
-            my $id           = "${var_name}_adjust";
-            my $topic        = "Performance";
-            my $description  = "Variable $var_name is misconfigured.";
-            my $impact_score = 5;
-            my $risk_level   = "Low";
-            my $risk_description =
-"Review the variable description and potential memory impact before applying.";
-            my $requires_restart = 0;
-            my $expected_outcome =
-              "Optimizes the $var_name configuration parameters.";
-
-            if ( $var_name eq 'innodb_buffer_pool_size' ) {
-                $id    = "innodb_buffer_pool_size_adjust";
-                $topic = "Performance";
-                $description =
-"InnoDB buffer pool size is under-allocated for the current workload.";
-                $impact_score = 9;
-                $risk_level   = "Medium";
-                $risk_description =
-"Increases memory consumption. Ensure sufficient OS-free RAM to prevent OOM swapping.";
-                $requires_restart = 0;
-                $expected_outcome =
-                  "Reduces disk I/O and increases query cache read hits.";
-            }
-            elsif ( $var_name eq 'performance_schema' ) {
-                $id           = "performance_schema_enable";
-                $topic        = "Performance";
-                $description  = "Performance Schema is disabled.";
-                $impact_score = 8;
-                $risk_level   = "Medium";
-                $risk_description =
-"Enabling Performance Schema requires memory allocation and a database restart.";
-                $requires_restart = 1;
-                $expected_outcome =
-"Enables query performance diagnostics, lock profiling, and telemetry.";
-            }
-            elsif ($var_name eq 'skip-name-resolve'
-                || $var_name eq 'skip_name_resolve' )
-            {
-                $id    = "skip_name_resolve_enable";
-                $topic = "Security";
-                $description =
-"Database is performing DNS resolution for client connections.";
-                $impact_score = 7;
-                $risk_level   = "Medium";
-                $risk_description =
-"Ensure all accounts are configured to connect using IP addresses or wildcard domains before enabling.";
-                $requires_restart = 1;
-                $expected_outcome =
-"Eliminates connection latency overhead caused by DNS name lookups.";
-            }
-            elsif ( $var_name eq 'innodb_file_per_table' ) {
-                $id    = "innodb_file_per_table_enable";
-                $topic = "Performance";
-                $description =
-                  "InnoDB is storing tables in the system tablespace.";
-                $impact_score = 8;
-                $risk_level   = "Low";
-                $risk_description =
-"Only affects newly created tables. Reclaiming space from existing tables requires OPTIMIZE TABLE.";
-                $requires_restart = 1;
-                $expected_outcome =
-"Allows individual tablespaces to be reclaimed upon dropping or truncating tables.";
-            }
-            elsif ( $var_name eq 'innodb_log_file_size' ) {
-                $id           = "innodb_log_file_size_adjust";
-                $topic        = "Performance";
-                $description  = "InnoDB redo log file size is misconfigured.";
-                $impact_score = 8;
-                $risk_level   = "High";
-                $risk_description =
-"Changing InnoDB log file size requires a clean shutdown and database restart.";
-                $requires_restart = 1;
-                $expected_outcome = "Optimizes InnoDB redo logging throughput.";
-            }
-            elsif ( $var_name eq 'innodb_buffer_pool_instances' ) {
-                $id          = "innodb_buffer_pool_instances_adjust";
-                $topic       = "Performance";
-                $description = "InnoDB buffer pool instances is misconfigured.";
-                $impact_score = 7;
-                $risk_level   = "Medium";
-                $risk_description =
-"Modifying buffer pool instances requires a database restart.";
-                $requires_restart = 1;
-                $expected_outcome = "Reduces buffer pool mutex contention.";
-            }
-            elsif ( $var_name eq 'lower_case_table_names' ) {
-                $id    = "lower_case_table_names_adjust";
-                $topic = "Reliability";
-                $description =
-"lower_case_table_names must be configured before server initialization.";
-                $impact_score = 7;
-                $risk_level   = "High";
-                $risk_description =
-"lower_case_table_names can only be configured at server startup and requires restart.";
-                $requires_restart = 1;
-                $expected_outcome =
-                  "Sets consistent table name case sensitivity.";
-            }
-            elsif ( $var_name eq 'long_query_time' ) {
-                $id           = "long_query_time_adjust";
-                $topic        = "Performance";
-                $description  = "Slow query log threshold is set too high.";
-                $impact_score = 6;
-                $risk_level   = "Low";
-                $risk_description =
-"Might slightly increase disk write I/O if logging many queries.";
-                $requires_restart = 0;
-                $expected_outcome =
-                  "Captures fine-grained slow queries for profiling.";
-            }
-            elsif ( $var_name eq 'query_cache_size' ) {
-                $id    = "query_cache_size_disable";
-                $topic = "Performance";
-                $description =
-"Query Cache is enabled on a high-concurrency database, causing mutex contention.";
-                $impact_score = 8;
-                $risk_level   = "Low";
-                $risk_description =
-"Disables simple query result caching which could increase read latency on low-concurrency read-heavy tables.";
-                $requires_restart = 0;
-                $expected_outcome =
-                  "Reduces query cache mutex contention and locking overhead.";
-            }
-            elsif ( $var_name eq 'max_connections' ) {
-                $id    = "max_connections_adjust";
-                $topic = "Reliability";
-                $description =
-                  "Maximum connections limit is set too high or too low.";
-                $impact_score = 7;
-                $risk_level   = "Medium";
-                $risk_description =
-"High limits increase potential memory consumption under peak loads.";
-                $requires_restart = 0;
-                $expected_outcome =
-"Prevents running out of connections or protects against OOM spikes.";
-            }
-
-            if ( is_static_config_var($var_name) ) {
-                $requires_restart = 1;
-            }
-
-            my $stmt;
-            my $rollback;
-            if ($requires_restart) {
-                $stmt     = "$var_name = $target_val";
-                $rollback = "$var_name = "
-                  . ( $current_val ne '' ? $current_val : $target_val );
-            }
-            else {
-                my $sql_target = _format_sql_setting_value($target_val);
-                my $sql_curr =
-                  _format_sql_setting_value(
-                    $current_val ne '' ? $current_val : $target_val );
-                $stmt     = "SET GLOBAL $var_name = $sql_target;";
-                $rollback = "SET GLOBAL $var_name = $sql_curr;";
-            }
-
-            push @findings,
-              {
-                'id'               => $id,
-                'topic'            => $topic,
-                'description'      => $description,
-                'impact_score'     => int($impact_score),
-                'risk_level'       => $risk_level,
-                'risk_description' => $risk_description,
-                'requires_restart' => $requires_restart ? \1 : \0,
-                'expected_outcome' => $expected_outcome,
-                'action'           => {
-                    'type'      => $requires_restart ? 'Config' : 'SQL',
-                    'statement' => $stmt,
-                    'rollback_statement' => $rollback
-                }
-              };
-        }
-
-        my $payload = { 'findings' => \@findings };
-
-        my $json_str = _serialize_to_json($payload);
-        print $json_str . "\n" unless $opt{'silent'};
-        if ( $opt{'outputfile'} ) {
-            close_outputfile();
-            unlink $opt{'outputfile'} if ( -e $opt{'outputfile'} );
-            open my $ofh, q(>), $opt{'outputfile'}
-              or die
+sub _write_outputfile_payload {
+    my ($payload_str) = @_;
+    return unless $opt{'outputfile'};
+    close_outputfile();
+    unlink $opt{'outputfile'} if ( -e $opt{'outputfile'} );
+    open my $ofh, q(>), $opt{'outputfile'}
+      or die
 "Unable to open $opt{'outputfile'} in write mode. please check permissions for this file or directory";
-            print $ofh $json_str . "\n";
-            close $ofh;
+    print {$ofh} $payload_str;
+    close $ofh;
+}
+
+my %AGENT_FINDING_META = (
+    'innodb_buffer_pool_size' => {
+        id               => 'innodb_buffer_pool_size_adjust',
+        topic            => 'Performance',
+        description      => 'InnoDB buffer pool size is under-allocated for the current workload.',
+        impact_score     => 9,
+        risk_level       => 'Medium',
+        risk_description => 'Increases memory consumption. Ensure sufficient OS-free RAM to prevent OOM swapping.',
+        requires_restart => 0,
+        expected_outcome => 'Reduces disk I/O and increases query cache read hits.',
+    },
+    'performance_schema' => {
+        id               => 'performance_schema_enable',
+        topic            => 'Performance',
+        description      => 'Performance Schema is disabled.',
+        impact_score     => 8,
+        risk_level       => 'Medium',
+        risk_description => 'Enabling Performance Schema requires memory allocation and a database restart.',
+        requires_restart => 1,
+        expected_outcome => 'Enables query performance diagnostics, lock profiling, and telemetry.',
+    },
+    'skip-name-resolve' => {
+        id               => 'skip_name_resolve_enable',
+        topic            => 'Security',
+        description      => 'Database is performing DNS resolution for client connections.',
+        impact_score     => 7,
+        risk_level       => 'Medium',
+        risk_description => 'Ensure all accounts are configured to connect using IP addresses or wildcard domains before enabling.',
+        requires_restart => 1,
+        expected_outcome => 'Eliminates connection latency overhead caused by DNS name lookups.',
+    },
+    'skip_name_resolve' => {
+        id               => 'skip_name_resolve_enable',
+        topic            => 'Security',
+        description      => 'Database is performing DNS resolution for client connections.',
+        impact_score     => 7,
+        risk_level       => 'Medium',
+        risk_description => 'Ensure all accounts are configured to connect using IP addresses or wildcard domains before enabling.',
+        requires_restart => 1,
+        expected_outcome => 'Eliminates connection latency overhead caused by DNS name lookups.',
+    },
+    'innodb_file_per_table' => {
+        id               => 'innodb_file_per_table_enable',
+        topic            => 'Performance',
+        description      => 'InnoDB is storing tables in the system tablespace.',
+        impact_score     => 8,
+        risk_level       => 'Low',
+        risk_description => 'Only affects newly created tables. Reclaiming space from existing tables requires OPTIMIZE TABLE.',
+        requires_restart => 1,
+        expected_outcome => 'Allows individual tablespaces to be reclaimed upon dropping or truncating tables.',
+    },
+    'innodb_log_file_size' => {
+        id               => 'innodb_log_file_size_adjust',
+        topic            => 'Performance',
+        description      => 'InnoDB redo log file size is misconfigured.',
+        impact_score     => 8,
+        risk_level       => 'High',
+        risk_description => 'Changing InnoDB log file size requires a clean shutdown and database restart.',
+        requires_restart => 1,
+        expected_outcome => 'Optimizes InnoDB redo logging throughput.',
+    },
+    'innodb_buffer_pool_instances' => {
+        id               => 'innodb_buffer_pool_instances_adjust',
+        topic            => 'Performance',
+        description      => 'InnoDB buffer pool instances is misconfigured.',
+        impact_score     => 7,
+        risk_level       => 'Medium',
+        risk_description => 'Modifying buffer pool instances requires a database restart.',
+        requires_restart => 1,
+        expected_outcome => 'Reduces buffer pool mutex contention.',
+    },
+    'lower_case_table_names' => {
+        id               => 'lower_case_table_names_adjust',
+        topic            => 'Reliability',
+        description      => 'lower_case_table_names must be configured before server initialization.',
+        impact_score     => 7,
+        risk_level       => 'High',
+        risk_description => 'lower_case_table_names can only be configured at server startup and requires restart.',
+        requires_restart => 1,
+        expected_outcome => 'Sets consistent table name case sensitivity.',
+    },
+    'long_query_time' => {
+        id               => 'long_query_time_adjust',
+        topic            => 'Performance',
+        description      => 'Slow query log threshold is set too high.',
+        impact_score     => 6,
+        risk_level       => 'Low',
+        risk_description => 'Might slightly increase disk write I/O if logging many queries.',
+        requires_restart => 0,
+        expected_outcome => 'Captures fine-grained slow queries for profiling.',
+    },
+    'query_cache_size' => {
+        id               => 'query_cache_size_disable',
+        topic            => 'Performance',
+        description      => 'Query Cache is enabled on a high-concurrency database, causing mutex contention.',
+        impact_score     => 8,
+        risk_level       => 'Low',
+        risk_description => 'Disables simple query result caching which could increase read latency on low-concurrency read-heavy tables.',
+        requires_restart => 0,
+        expected_outcome => 'Reduces query cache mutex contention and locking overhead.',
+    },
+    'max_connections' => {
+        id               => 'max_connections_adjust',
+        topic            => 'Reliability',
+        description      => 'Maximum connections limit is set too high or too low.',
+        impact_score     => 7,
+        risk_level       => 'Medium',
+        risk_description => 'High limits increase potential memory consumption under peak loads.',
+        requires_restart => 0,
+        expected_outcome => 'Prevents running out of connections or protects against OOM spikes.',
+    },
+);
+
+sub _agent_finding_metadata {
+    my ($var_name) = @_;
+    return $AGENT_FINDING_META{$var_name}
+      if exists $AGENT_FINDING_META{$var_name};
+    return {
+        id               => "${var_name}_adjust",
+        topic            => 'Performance',
+        description      => "Variable $var_name is misconfigured.",
+        impact_score     => 5,
+        risk_level       => 'Low',
+        risk_description => 'Review the variable description and potential memory impact before applying.',
+        requires_restart => 0,
+        expected_outcome => "Optimizes the $var_name configuration parameters.",
+    };
+}
+
+sub _dump_agent_json {
+    my @findings;
+    foreach my $adj (@adjvars) {
+        my ( $var_name, $raw_target ) = ( '', '' );
+        if ( $adj =~ /^SET\s+(?:GLOBAL\s+)?([a-zA-Z0-9_\.-]+)\s*=\s*(.+)$/i ) {
+            ( $var_name, $raw_target ) = ( $1, $2 );
         }
-        exit 0;
+        elsif ( $adj =~ /^([a-zA-Z0-9_\.-]+)\s*=\s*(.+)$/ ) {
+            ( $var_name, $raw_target ) = ( $1, $2 );
+        }
+        elsif ( $adj =~ /^([a-zA-Z0-9_\.-]+)\s*(\(.*)$/ ) {
+            ( $var_name, $raw_target ) = ( $1, $2 );
+        }
+        elsif ( $adj =~ /^([a-zA-Z0-9_\.-]+)\s*[<>=]+\s*(.+)$/ ) {
+            ( $var_name, $raw_target ) = ( $1, $2 );
+        }
+        else {
+            next;
+        }
+
+        next if !defined($var_name) || $var_name eq '' || $var_name =~ /\./;
+
+        my $target_val = clean_tuning_value($raw_target);
+        next if $target_val eq '' || $var_name eq '';
+
+        my $current_val      = $myvar{$var_name} // '';
+        my $meta             = _agent_finding_metadata($var_name);
+        my $requires_restart = $meta->{requires_restart};
+        $requires_restart = 1 if is_static_config_var($var_name);
+
+        my ( $stmt, $rollback );
+        if ($requires_restart) {
+            $stmt     = "$var_name = $target_val";
+            $rollback = "$var_name = "
+              . ( $current_val ne '' ? $current_val : $target_val );
+        }
+        else {
+            my $sql_target = _format_sql_setting_value($target_val);
+            my $sql_curr   = _format_sql_setting_value(
+                $current_val ne '' ? $current_val : $target_val );
+            $stmt     = "SET GLOBAL $var_name = $sql_target;";
+            $rollback = "SET GLOBAL $var_name = $sql_curr;";
+        }
+
+        push @findings,
+          {
+            'id'               => $meta->{id},
+            'topic'            => $meta->{topic},
+            'description'      => $meta->{description},
+            'impact_score'     => int( $meta->{impact_score} ),
+            'risk_level'       => $meta->{risk_level},
+            'risk_description' => $meta->{risk_description},
+            'requires_restart' => $requires_restart ? \1 : \0,
+            'expected_outcome' => $meta->{expected_outcome},
+            'action'           => {
+                'type'               => $requires_restart ? 'Config' : 'SQL',
+                'statement'          => $stmt,
+                'rollback_statement' => $rollback,
+            },
+          };
     }
 
-    if ( $opt{'json'} && $opt{'yaml'} ) {
-        print STDERR "ERROR: --json and --yaml are mutually exclusive\n";
-        return 1;
+    my $json_str = _serialize_to_json( { 'findings' => \@findings } );
+    print $json_str . "\n" unless $opt{'silent'};
+    _write_outputfile_payload( $json_str . "\n" );
+    exit 0;
+}
+
+sub _render_html_rec_list {
+    my ( $items_ref, $bullet_color, $empty_msg, $is_mono ) = @_;
+    my $span_class = $is_mono ? " class='font-mono'" : '';
+    return join(
+        "\n",
+        map {
+"<li class='flex items-start py-2 border-b border-slate-700/30'><span class='$bullet_color mr-2.5 font-bold'>•</span><span$span_class>"
+              . escape_html( format_recommendation_item($_) )
+              . "</span></li>"
+        } @$items_ref
+    ) || "<li class='text-slate-400 italic py-2'>$empty_msg</li>";
+}
+
+sub _render_html_top_findings {
+    my ( $title, $findings_ref ) = @_;
+    my @findings = @$findings_ref;
+    if ( !@findings ) {
+        return
+"<div class='bg-slate-900/40 border border-slate-800 rounded-xl p-4 flex flex-col justify-between h-full'>"
+          . "<h4 class='text-xs font-bold text-slate-400 uppercase tracking-wider flex justify-between items-center gap-2 mb-3'><span>$title</span><span class='text-[10px] font-bold text-emerald-400 bg-emerald-500/10 px-2 py-0.5 rounded-full border border-emerald-500/20 whitespace-nowrap shrink-0'>🟢 Optimal</span></h4>"
+          . "<p class='text-xs text-slate-500 italic py-2'>No critical issues or recommendations detected in this area.</p>"
+          . "</div>";
+    }
+    my $items_html = '';
+    foreach my $f (@findings) {
+        my $badge_color =
+          ( $f->{badge} eq 'Critical' )
+          ? 'text-rose-400 bg-rose-500/10 border-rose-500/20'
+          : 'text-amber-400 bg-amber-500/10 border-amber-500/20';
+        $items_html .=
+"<li class='flex items-start gap-2 py-1.5 border-b border-slate-800/30 last:border-0'>"
+          . "<span class='text-[9px] uppercase font-extrabold px-1.5 py-0.5 rounded border $badge_color shrink-0'>"
+          . $f->{badge}
+          . "</span>"
+          . "<span class='text-xs text-slate-300 break-all min-w-0'>"
+          . escape_html( $f->{text} )
+          . "</span>" . "</li>";
+    }
+    return
+"<div class='bg-slate-900/40 border border-slate-800 rounded-xl p-4 flex flex-col justify-between h-full'>"
+      . "<h4 class='text-xs font-bold text-slate-400 uppercase tracking-wider flex justify-between items-center gap-2 mb-3'><span>$title</span><span class='text-[10px] font-bold text-amber-400 bg-amber-500/10 px-2 py-0.5 rounded-full border border-amber-500/20 whitespace-nowrap shrink-0'>⚠️ Action Required</span></h4>"
+      . "<ul class='space-y-1'>$items_html</ul>"
+      . "</div>";
+}
+
+sub _html_esc_script_json {
+    my ($data) = @_;
+    my $s = _serialize_to_json($data);
+    $s =~ s{</}{<\\/}g;
+    return $s;
+}
+
+sub _html_saturation_color {
+    my ($val) = @_;
+    return $val > 85
+      ? 'bg-rose-500'
+      : ( $val > 60 ? 'bg-amber-400' : 'bg-emerald-500' );
+}
+
+sub _build_html_report_context {
+
+    # Check if reportfile option was empty/boolean (e.g. from --reportfile)
+    if ( $opt{'reportfile'} eq '' || $opt{'reportfile'} eq '1' ) {
+        $opt{'reportfile'} = 'mysqltuner.html';
     }
 
-    #debugprint Dumper( \%result ) if ( $opt{'debug'} );
-    debugprint "HTML REPORT: " . ( $opt{'reportfile'} // 'undef' );
+    my $score = $mycalc{'WeightedHealthScore'} // $result{'HealthScore'}
+      // 0;
+    my $details = $result{'HealthScoreDetails'} // {};
+    my $perf_score =
+      ( $details->{'perf_bp'}     // 5 ) +
+      ( $details->{'perf_temp'}   // 5 ) +
+      ( $details->{'perf_thread'} // 5 ) +
+      ( $details->{'perf_conn'}   // 5 );
+    my $sec_score = $details->{'sec_total'} // 30;
+    my $res_score =
+      ( $details->{'res_lag'}  // 10 ) +
+      ( $details->{'res_logs'} // 10 ) +
+      ( $details->{'res_meta'} // 10 );
 
-    if ( defined $opt{'reportfile'} ) {
+    my $report_host = $opt{'host'} // $myvar{'hostname'} // 'localhost';
+    my $report_port = $opt{'port'} // $myvar{'port'}     // '3306';
 
-        # Check if reportfile option was empty/boolean (e.g. from --reportfile)
-        if ( $opt{'reportfile'} eq '' || $opt{'reportfile'} eq '1' ) {
-            $opt{'reportfile'} = 'mysqltuner.html';
-        }
-
-        my $score = $mycalc{'WeightedHealthScore'} // $result{'HealthScore'}
-          // 0;
-        my $details = $result{'HealthScoreDetails'} // {};
-        my $perf_score =
-          ( $details->{'perf_bp'}     // 5 ) +
-          ( $details->{'perf_temp'}   // 5 ) +
-          ( $details->{'perf_thread'} // 5 ) +
-          ( $details->{'perf_conn'}   // 5 );
-        my $sec_score = $details->{'sec_total'} // 30;
-        my $res_score =
-          ( $details->{'res_lag'}  // 10 ) +
-          ( $details->{'res_logs'} // 10 ) +
-          ( $details->{'res_meta'} // 10 );
-
-        my $report_host = $opt{'host'} // $myvar{'hostname'} // 'localhost';
-        my $report_port = $opt{'port'} // $myvar{'port'}     // '3306';
-
-        # Render lists
-        my @sys_recs = (
-            @sysrec,
-            grep {
+    # Render lists
+    my @sys_recs = (
+        @sysrec,
+        grep {
 /(swap|swappiness|memory|ram|cpu|process|disk|mountpoint|limit|packet|event|tcp|slot|proc|open files)/i
-            } @generalrec
-        );
-        my %seen_sys;
-        @sys_recs = grep { !$seen_sys{$_}++ } @sys_recs;
+        } @generalrec
+    );
+    my %seen_sys;
+    @sys_recs = grep { !$seen_sys{$_}++ } @sys_recs;
 
-        my @sec_recs = (
-            @secrec,
-            grep {
+    my @sec_recs = (
+        @secrec,
+        grep {
 /(cve|security|password|authentication|ssl|encrypt|host|grant|privilege|user|transport)/i
-            } @generalrec
-        );
-        my %seen_sec;
-        @sec_recs = grep { !$seen_sec{$_}++ } @sec_recs;
+        } @generalrec
+    );
+    my %seen_sec;
+    @sec_recs = grep { !$seen_sec{$_}++ } @sec_recs;
 
-        my @conn_recs =
-          grep {
+    my @conn_recs =
+      grep {
 /(connection|connect|thread|max_user_connections|max_connections|aborted)/i
-          } @generalrec;
+      } @generalrec;
 
-        my @perf_recs =
-          grep { /(slow|query|join|sort|cache|temporary|tmp|lock|started)/i }
-          @generalrec;
+    my @perf_recs =
+      grep { /(slow|query|join|sort|cache|temporary|tmp|lock|started)/i }
+      @generalrec;
 
-        my @repl_recs =
-          grep {
+    my @repl_recs =
+      grep {
 /(replica|sla[v]e|gtid|replication|binlog|relay|flow control|group_replication|router|quorum)/i
-          } @generalrec;
+      } @generalrec;
 
-        my $general_rec_html = join(
-            "\n",
-            map {
-"<li class='flex items-start py-2 border-b border-slate-700/30'><span class='text-blue-400 mr-2.5 font-bold'>•</span><span>"
-                  . escape_html( format_recommendation_item($_) )
-                  . "</span></li>"
-            } @generalrec
-          )
-          || "<li class='text-slate-400 italic py-2'>No general recommendations.</li>";
+    my $general_rec_html = _render_html_rec_list(
+        \@generalrec, 'text-blue-400', 'No general recommendations.', 0 );
+    my $adjvars_html = _render_html_rec_list(
+        \@adjvars, 'text-amber-400', 'No variable adjustments required.', 1 );
+    my $modeling_html = _render_html_rec_list(
+        \@modeling, 'text-cyan-400', 'No database modeling findings.', 0 );
+    my $secrec_html = _render_html_rec_list(
+        \@sec_recs, 'text-rose-400', 'No security concerns identified.', 0 );
+    my $sysrec_html = _render_html_rec_list(
+        \@sys_recs, 'text-emerald-400',
+        'No OS or system modifications suggested.', 0 );
+    my $connections_rec_html = _render_html_rec_list(
+        \@conn_recs, 'text-blue-400',
+        'No connection or network recommendations.', 0 );
+    my $performance_rec_html = _render_html_rec_list(
+        \@perf_recs, 'text-amber-400',
+        'No query or performance recommendations.', 0 );
+    my $replication_rec_html = _render_html_rec_list(
+        \@repl_recs, 'text-emerald-400',
+        'No replication recommendations.', 0 );
+    # Build raw output HTML
+    my $raw_output_html =
+      join( "\n", map { escape_html($_) } @raw_output_lines );
 
-        my $adjvars_html = join(
-            "\n",
-            map {
-"<li class='flex items-start py-2 border-b border-slate-700/30'><span class='text-amber-400 mr-2.5 font-bold'>•</span><span class='font-mono'>"
-                  . escape_html( format_recommendation_item($_) )
-                  . "</span></li>"
-            } @adjvars
-          )
-          || "<li class='text-slate-400 italic py-2'>No variable adjustments required.</li>";
-
-        my $modeling_html = join(
-            "\n",
-            map {
-"<li class='flex items-start py-2 border-b border-slate-700/30'><span class='text-cyan-400 mr-2.5 font-bold'>•</span><span>"
-                  . escape_html( format_recommendation_item($_) )
-                  . "</span></li>"
-            } @modeling
-          )
-          || "<li class='text-slate-400 italic py-2'>No database modeling findings.</li>";
-
-        my $secrec_html = join(
-            "\n",
-            map {
-"<li class='flex items-start py-2 border-b border-slate-700/30'><span class='text-rose-400 mr-2.5 font-bold'>•</span><span>"
-                  . escape_html( format_recommendation_item($_) )
-                  . "</span></li>"
-            } @sec_recs
-          )
-          || "<li class='text-slate-400 italic py-2'>No security concerns identified.</li>";
-
-        my $sysrec_html = join(
-            "\n",
-            map {
-"<li class='flex items-start py-2 border-b border-slate-700/30'><span class='text-emerald-400 mr-2.5 font-bold'>•</span><span>"
-                  . escape_html( format_recommendation_item($_) )
-                  . "</span></li>"
-            } @sys_recs
-          )
-          || "<li class='text-slate-400 italic py-2'>No OS or system modifications suggested.</li>";
-
-        my $connections_rec_html = join(
-            "\n",
-            map {
-"<li class='flex items-start py-2 border-b border-slate-700/30'><span class='text-blue-400 mr-2.5 font-bold'>•</span><span>"
-                  . escape_html( format_recommendation_item($_) )
-                  . "</span></li>"
-            } @conn_recs
-          )
-          || "<li class='text-slate-400 italic py-2'>No connection or network recommendations.</li>";
-
-        my $performance_rec_html = join(
-            "\n",
-            map {
-"<li class='flex items-start py-2 border-b border-slate-700/30'><span class='text-amber-400 mr-2.5 font-bold'>•</span><span>"
-                  . escape_html( format_recommendation_item($_) )
-                  . "</span></li>"
-            } @perf_recs
-          )
-          || "<li class='text-slate-400 italic py-2'>No query or performance recommendations.</li>";
-
-        my $replication_rec_html = join(
-            "\n",
-            map {
-"<li class='flex items-start py-2 border-b border-slate-700/30'><span class='text-emerald-400 mr-2.5 font-bold'>•</span><span>"
-                  . escape_html( format_recommendation_item($_) )
-                  . "</span></li>"
-            } @repl_recs
-          )
-          || "<li class='text-slate-400 italic py-2'>No replication recommendations.</li>";
-
-        # Build raw output HTML
-        my $raw_output_html =
-          join( "\n", map { escape_html($_) } @raw_output_lines );
-
-        # Phase 13: Calculate Sectional Health Score variables
-        my $kpi_gen  = $result{'SectionalHealthScore'}{'General'}     // 100;
-        my $kpi_stor = $result{'SectionalHealthScore'}{'Storage'}     // 100;
-        my $kpi_sec  = $result{'SectionalHealthScore'}{'Security'}    // 100;
-        my $kpi_repl = $result{'SectionalHealthScore'}{'Replication'} // 100;
-        my $kpi_mode = $result{'SectionalHealthScore'}{'Modeling'}    // 100;
+    # Phase 13: Calculate Sectional Health Score variables
+    my $kpi_gen  = $result{'SectionalHealthScore'}{'General'}     // 100;
+    my $kpi_stor = $result{'SectionalHealthScore'}{'Storage'}     // 100;
+    my $kpi_sec  = $result{'SectionalHealthScore'}{'Security'}    // 100;
+    my $kpi_repl = $result{'SectionalHealthScore'}{'Replication'} // 100;
+    my $kpi_mode = $result{'SectionalHealthScore'}{'Modeling'}    // 100;
 
 # Serialize metrics to JSON for Javascript download (escape '</' inside <script>)
-        my $esc_script_json = sub {
-            my $s = _serialize_to_json(shift);
-            $s =~ s{</}{<\\/}g;
-            return $s;
-        };
-        my $json_myvar    = $esc_script_json->( \%myvar );
-        my $json_mystat   = $esc_script_json->( \%mystat );
-        my $json_mycalc   = $esc_script_json->( \%mycalc );
-        my $json_general  = $esc_script_json->( \@generalrec );
-        my $json_adjvars  = $esc_script_json->( \@adjvars );
-        my $json_secrec   = $esc_script_json->( \@secrec );
-        my $json_sysrec   = $esc_script_json->( \@sysrec );
-        my $json_modeling = $esc_script_json->( \@modeling );
+    my $json_myvar    = _html_esc_script_json( \%myvar );
+    my $json_mystat   = _html_esc_script_json( \%mystat );
+    my $json_mycalc   = _html_esc_script_json( \%mycalc );
+    my $json_general  = _html_esc_script_json( \@generalrec );
+    my $json_adjvars  = _html_esc_script_json( \@adjvars );
+    my $json_secrec   = _html_esc_script_json( \@secrec );
+    my $json_sysrec   = _html_esc_script_json( \@sysrec );
+    my $json_modeling = _html_esc_script_json( \@modeling );
 
-        # Additional metrics calculations for HTML visual components
-        my $bp_reads   = $mystat{'Innodb_buffer_pool_reads'}         // 0;
-        my $bp_reqs    = $mystat{'Innodb_buffer_pool_read_requests'} // 0;
-        my $bp_hit_pct = 100.0;
-        if ( $bp_reqs > 0 ) {
-            $bp_hit_pct = 100.0 * ( 1.0 - ( $bp_reads / $bp_reqs ) );
-        }
-        $bp_hit_pct = sprintf( "%.2f", $bp_hit_pct );
+    # Additional metrics calculations for HTML visual components
+    my $bp_reads   = $mystat{'Innodb_buffer_pool_reads'}         // 0;
+    my $bp_reqs    = $mystat{'Innodb_buffer_pool_read_requests'} // 0;
+    my $bp_hit_pct = 100.0;
+    if ( $bp_reqs > 0 ) {
+        $bp_hit_pct = 100.0 * ( 1.0 - ( $bp_reads / $bp_reqs ) );
+    }
+    $bp_hit_pct = sprintf( "%.2f", $bp_hit_pct );
 
-        my $threads_created      = $mystat{'Threads_created'} // 0;
-        my $connections          = $mystat{'Connections'}     // 0;
-        my $thread_cache_hit_pct = 100.0;
-        if ( $connections > 0 ) {
-            $thread_cache_hit_pct =
-              100.0 * ( 1.0 - ( $threads_created / $connections ) );
-        }
-        $thread_cache_hit_pct = sprintf( "%.2f", $thread_cache_hit_pct );
+    my $threads_created      = $mystat{'Threads_created'} // 0;
+    my $connections          = $mystat{'Connections'}     // 0;
+    my $thread_cache_hit_pct = 100.0;
+    if ( $connections > 0 ) {
+        $thread_cache_hit_pct =
+          100.0 * ( 1.0 - ( $threads_created / $connections ) );
+    }
+    $thread_cache_hit_pct = sprintf( "%.2f", $thread_cache_hit_pct );
 
-        my $tmp_disk     = $mystat{'Created_tmp_disk_tables'} // 0;
-        my $tmp_total    = $mystat{'Created_tmp_tables'}      // 0;
-        my $tmp_mem_pct  = 100.0;
-        my $tmp_disk_pct = 0.0;
-        if ( $tmp_total > 0 ) {
-            $tmp_disk_pct = 100.0 * ( $tmp_disk / $tmp_total );
-            $tmp_mem_pct  = 100.0 - $tmp_disk_pct;
-        }
-        $tmp_mem_pct  = sprintf( "%.1f", $tmp_mem_pct );
-        $tmp_disk_pct = sprintf( "%.1f", $tmp_disk_pct );
+    my $tmp_disk     = $mystat{'Created_tmp_disk_tables'} // 0;
+    my $tmp_total    = $mystat{'Created_tmp_tables'}      // 0;
+    my $tmp_mem_pct  = 100.0;
+    my $tmp_disk_pct = 0.0;
+    if ( $tmp_total > 0 ) {
+        $tmp_disk_pct = 100.0 * ( $tmp_disk / $tmp_total );
+        $tmp_mem_pct  = 100.0 - $tmp_disk_pct;
+    }
+    $tmp_mem_pct  = sprintf( "%.1f", $tmp_mem_pct );
+    $tmp_disk_pct = sprintf( "%.1f", $tmp_disk_pct );
 
-        # Schema and Engine Statistics calculations for Storage & Modeling tabs
-        my $db_count =
-          exists $result{'Databases'}{'List'}
-          ? scalar @{ $result{'Databases'}{'List'} }
-          : 0;
-        my $total_tables        = 0;
-        my $engines_table_html  = '';
-        my $engines_status_html = '';
+    # Schema and Engine Statistics calculations for Storage & Modeling tabs
+    my $db_count =
+      exists $result{'Databases'}{'List'}
+      ? scalar @{ $result{'Databases'}{'List'} }
+      : 0;
+    my $total_tables        = 0;
+    my $engines_table_html  = '';
+    my $engines_status_html = '';
 
-        if ( exists $result{'Engine'} ) {
-            my @badges;
-            my $total_data_size  = 0;
-            my $total_index_size = 0;
-            my $total_size       = 0;
+    if ( exists $result{'Engine'} ) {
+        my @badges;
+        my $total_data_size  = 0;
+        my $total_index_size = 0;
+        my $total_size       = 0;
 
-            foreach my $eng ( sort keys %{ $result{'Engine'} } ) {
-                my $info      = $result{'Engine'}{$eng};
-                my $tbl_count = $info->{'Table Number'} // 0;
-                my $d_size    = $info->{'Data Size'}    // 0;
-                my $i_size    = $info->{'Index Size'}   // 0;
-                my $t_size    = $info->{'Total Size'}   // 0;
+        foreach my $eng ( sort keys %{ $result{'Engine'} } ) {
+            my $info      = $result{'Engine'}{$eng};
+            my $tbl_count = $info->{'Table Number'} // 0;
+            my $d_size    = $info->{'Data Size'}    // 0;
+            my $i_size    = $info->{'Index Size'}   // 0;
+            my $t_size    = $info->{'Total Size'}   // 0;
 
-                my $status = $info->{'Enabled'} // '';
-                my $color_class =
-                  (      $status eq 'YES'
-                      || $status eq 'DEFAULT'
-                      || $status eq 'ACTIVE' )
-                  ? 'text-emerald-400 bg-emerald-500/10 border-emerald-500/20'
-                  : 'text-slate-500 bg-slate-500/5 border-slate-500/10';
-                my $prefix =
-                  (      $status eq 'YES'
-                      || $status eq 'DEFAULT'
-                      || $status eq 'ACTIVE' ) ? '+' : '-';
-                push @badges,
+            my $status = $info->{'Enabled'} // '';
+            my $color_class =
+              (      $status eq 'YES'
+                  || $status eq 'DEFAULT'
+                  || $status eq 'ACTIVE' )
+              ? 'text-emerald-400 bg-emerald-500/10 border-emerald-500/20'
+              : 'text-slate-500 bg-slate-500/5 border-slate-500/10';
+            my $prefix =
+              (      $status eq 'YES'
+                  || $status eq 'DEFAULT'
+                  || $status eq 'ACTIVE' ) ? '+' : '-';
+            push @badges,
 "<span class='inline-block px-2.5 py-1 text-xs font-semibold rounded-lg border $color_class'>$prefix$eng</span>";
 
-                next if $tbl_count == 0;
+            next if $tbl_count == 0;
 
-                $total_tables     += $tbl_count;
-                $total_data_size  += $d_size;
-                $total_index_size += $i_size;
-                $total_size       += $t_size;
+            $total_tables     += $tbl_count;
+            $total_data_size  += $d_size;
+            $total_index_size += $i_size;
+            $total_size       += $t_size;
 
-                $engines_table_html .= sprintf(
-                    "<tr class='border-b border-slate-800/40'>"
-                      . "<td class='px-6 py-2.5 font-semibold text-slate-300'>%s</td>"
-                      . "<td class='px-6 py-2.5 font-mono'>%d</td>"
-                      . "<td class='px-6 py-2.5 font-mono'>%s</td>"
-                      . "<td class='px-6 py-2.5 font-mono'>%s</td>"
-                      . "<td class='px-6 py-2.5 font-mono font-bold text-blue-400'>%s</td>"
-                      . "</tr>",
-                    escape_html($eng), $tbl_count, hr_bytes($d_size),
-                    hr_bytes($i_size), hr_bytes($t_size)
-                );
-            }
-            if ($engines_table_html) {
-                $engines_table_html .= sprintf(
-                    "<tr class='bg-slate-950/40 font-bold'>"
-                      . "<td class='px-6 py-3 text-slate-200'>Total</td>"
-                      . "<td class='px-6 py-3 font-mono'>%d</td>"
-                      . "<td class='px-6 py-3 font-mono'>%s</td>"
-                      . "<td class='px-6 py-3 font-mono'>%s</td>"
-                      . "<td class='px-6 py-3 font-mono text-cyan-400'>%s</td>"
-                      . "</tr>",
-                    $total_tables,
-                    hr_bytes($total_data_size),
-                    hr_bytes($total_index_size),
-                    hr_bytes($total_size)
-                );
-            }
-            $engines_status_html = join( ' ', @badges );
-        }
-
-        if ( !$engines_table_html ) {
-            $engines_table_html =
-"<tr><td colspan='5' class='px-6 py-4 text-center text-slate-500 italic'>No storage engine usage statistics available.</td></tr>";
-        }
-        if ( !$engines_status_html ) {
-            $engines_status_html =
-"<span class='text-slate-500 italic'>No storage engine status available.</span>";
-        }
-
-        my $frg_count = $fragtables // 0;
-        my $no_pk_count =
-          exists $result{'Tables without PK'}
-          ? scalar @{ $result{'Tables without PK'} }
-          : 0;
-        my $unused_index_count =
-          grep { ref($_) eq 'HASH' && $_->{type} eq 'unused_index' } @modeling;
-        my $redundant_index_count =
-          grep { ref($_) eq 'HASH' && $_->{type} eq 'redundant_index' }
-          @modeling;
-
-        # InnoDB Page stats & capacity Calculations
-        my $bp_pages_total = $mystat{'Innodb_buffer_pool_pages_total'} // 0;
-        my $bp_pages_free  = $mystat{'Innodb_buffer_pool_pages_free'}  // 0;
-        my $bp_pages_used  = $bp_pages_total - $bp_pages_free;
-        my $bp_page_size   = $myvar{'innodb_page_size'} // 16384;
-        my $bp_total_bytes = $bp_pages_total * $bp_page_size;
-        my $bp_free_bytes  = $bp_pages_free * $bp_page_size;
-        my $bp_used_bytes  = $bp_pages_used * $bp_page_size;
-
-        my $innodb_log_info_html = '';
-        if ( mysql_version_ge( 8, 0, 30 ) ) {
-            if ( defined $myvar{'innodb_redo_log_capacity'} ) {
-                $innodb_log_info_html =
-"<tr><td class='px-6 py-2 font-semibold'>innodb_redo_log_capacity</td><td class='px-6 py-2 font-mono'>"
-                  . hr_bytes( $myvar{'innodb_redo_log_capacity'} )
-                  . "</td></tr>";
-            }
-            else {
-                $innodb_log_info_html =
-"<tr><td class='px-6 py-2 font-semibold'>innodb_redo_log_capacity</td><td class='px-6 py-2 font-mono text-slate-500'>N/A</td></tr>";
-            }
-        }
-        else {
-            my $log_file_size      = $myvar{'innodb_log_file_size'}      // 0;
-            my $log_files_in_group = $myvar{'innodb_log_files_in_group'} // 0;
-            my $total_log_size     = $log_file_size * $log_files_in_group;
-            $innodb_log_info_html =
-"<tr><td class='px-6 py-2 font-semibold'>innodb_log_file_size</td><td class='px-6 py-2 font-mono'>"
-              . hr_bytes($log_file_size)
-              . "</td></tr>"
-              . "<tr><td class='px-6 py-2 font-semibold'>innodb_log_files_in_group</td><td class='px-6 py-2 font-mono'>$log_files_in_group</td></tr>"
-              . "<tr><td class='px-6 py-2 font-semibold'>Total Log File Size</td><td class='px-6 py-2 font-mono'>"
-              . hr_bytes($total_log_size) . " ("
-              . ( $mycalc{'innodb_log_size_pct'} // 0 )
-              . "% of buffer pool)</td></tr>";
-        }
-
-        my $chunk_align_html = '';
-        if (   defined $myvar{'innodb_buffer_pool_chunk_size'}
-            && defined $myvar{'innodb_buffer_pool_instances'}
-            && $myvar{'innodb_buffer_pool_chunk_size'} > 0
-            && $myvar{'innodb_buffer_pool_instances'} > 0 )
-        {
-            my $num_chunks = int( ( $myvar{'innodb_buffer_pool_size'} // 0 ) /
-                  $myvar{'innodb_buffer_pool_chunk_size'} );
-            my $expected_size = int( $myvar{'innodb_buffer_pool_chunk_size'} ) *
-              int( $myvar{'innodb_buffer_pool_instances'} );
-            my $is_aligned = (
-                int( $myvar{'innodb_buffer_pool_size'} // 0 )
-                  % $expected_size == 0 );
-            my $align_status =
-              $is_aligned
-              ? "<span class='text-emerald-400 font-bold'>Aligned</span>"
-              : "<span class='text-rose-400 font-bold'>Not Aligned</span>";
-            $chunk_align_html =
-"<tr><td class='px-6 py-2 font-semibold'>innodb_buffer_pool_chunk_size</td><td class='px-6 py-2 font-mono'>"
-              . hr_bytes( $myvar{'innodb_buffer_pool_chunk_size'} )
-              . "</td></tr>"
-              . "<tr><td class='px-6 py-2 font-semibold'>InnoDB Buffer Pool Chunks</td><td class='px-6 py-2 font-mono'>$num_chunks (instances: "
-              . $myvar{'innodb_buffer_pool_instances'}
-              . ")</td></tr>"
-              . "<tr><td class='px-6 py-2 font-semibold'>Chunk Alignment Status</td><td class='px-6 py-2 font-mono'>$align_status</td></tr>";
-        }
-
-        my $innodb_write_rate_html = '';
-        my $innodb_os_log_written  = $mystat{'Innodb_os_log_written'} || 0;
-        my $uptime                 = $mystat{'Uptime'}                || 1;
-        if ( $uptime > 3600 ) {
-            my $hourly_rate = $innodb_os_log_written / ( $uptime / 3600 );
-            $innodb_write_rate_html =
-"<tr><td class='px-6 py-2 font-semibold'>Hourly InnoDB Log Write Rate</td><td class='px-6 py-2 font-mono'>"
-              . hr_bytes($hourly_rate)
-              . "/hour</td></tr>";
-        }
-        else {
-            $innodb_write_rate_html =
-"<tr><td class='px-6 py-2 font-semibold'>Total InnoDB OS Log Written</td><td class='px-6 py-2 font-mono'>"
-              . hr_bytes($innodb_os_log_written)
-              . " (uptime &lt; 1h)</td></tr>";
-        }
-
-        my $db_table_html = '';
-        foreach my $db ( sort @dblist ) {
-            my $info = $result{'Databases'}{$db};
-            next unless defined $info;
-            my $tbls   = $info->{'Tables'}     // 0;
-            my $rows   = $info->{'Rows'}       // 0;
-            my $d_size = $info->{'Data Size'}  // 0;
-            my $i_size = $info->{'Index Size'} // 0;
-            my $t_size = $info->{'Total Size'} // 0;
-
-            my $d_size_str =
-              ( $d_size =~ /^\d+$/ ) ? hr_bytes($d_size) : $d_size;
-            my $i_size_str =
-              ( $i_size =~ /^\d+$/ ) ? hr_bytes($i_size) : $i_size;
-            my $t_size_str =
-              ( $t_size =~ /^\d+$/ ) ? hr_bytes($t_size) : $t_size;
-
-            $db_table_html .=
-              sprintf( "<tr class='border-b border-slate-800/40'>"
+            $engines_table_html .= sprintf(
+                "<tr class='border-b border-slate-800/40'>"
                   . "<td class='px-6 py-2.5 font-semibold text-slate-300'>%s</td>"
-                  . "<td class='px-6 py-2.5 font-mono'>%d</td>"
                   . "<td class='px-6 py-2.5 font-mono'>%d</td>"
                   . "<td class='px-6 py-2.5 font-mono'>%s</td>"
                   . "<td class='px-6 py-2.5 font-mono'>%s</td>"
                   . "<td class='px-6 py-2.5 font-mono font-bold text-blue-400'>%s</td>"
                   . "</tr>",
-                escape_html($db), $tbls, $rows, $d_size_str, $i_size_str,
-                $t_size_str );
+                escape_html($eng), $tbl_count, hr_bytes($d_size),
+                hr_bytes($i_size), hr_bytes($t_size)
+            );
         }
-        if ( !$db_table_html ) {
-            $db_table_html =
-"<tr><td colspan='6' class='px-6 py-4 text-center text-slate-500 italic'>No user database statistics available.</td></tr>";
+        if ($engines_table_html) {
+            $engines_table_html .= sprintf(
+                "<tr class='bg-slate-950/40 font-bold'>"
+                  . "<td class='px-6 py-3 text-slate-200'>Total</td>"
+                  . "<td class='px-6 py-3 font-mono'>%d</td>"
+                  . "<td class='px-6 py-3 font-mono'>%s</td>"
+                  . "<td class='px-6 py-3 font-mono'>%s</td>"
+                  . "<td class='px-6 py-3 font-mono text-cyan-400'>%s</td>"
+                  . "</tr>",
+                $total_tables,
+                hr_bytes($total_data_size),
+                hr_bytes($total_index_size),
+                hr_bytes($total_size)
+            );
         }
+        $engines_status_html = join( ' ', @badges );
+    }
 
-        my $fragmented_tables_html = '';
-        if ( exists $result{'Tables'}{'Fragmented tables'}
-            && scalar @{ $result{'Tables'}{'Fragmented tables'} } > 0 )
+    if ( !$engines_table_html ) {
+        $engines_table_html =
+"<tr><td colspan='5' class='px-6 py-4 text-center text-slate-500 italic'>No storage engine usage statistics available.</td></tr>";
+    }
+    if ( !$engines_status_html ) {
+        $engines_status_html =
+"<span class='text-slate-500 italic'>No storage engine status available.</span>";
+    }
+
+    my $frg_count = $fragtables // 0;
+    my $no_pk_count =
+      exists $result{'Tables without PK'}
+      ? scalar @{ $result{'Tables without PK'} }
+      : 0;
+    my $unused_index_count =
+      grep { ref($_) eq 'HASH' && $_->{type} eq 'unused_index' } @modeling;
+    my $redundant_index_count =
+      grep { ref($_) eq 'HASH' && $_->{type} eq 'redundant_index' }
+      @modeling;
+
+    # InnoDB Page stats & capacity Calculations
+    my $bp_pages_total = $mystat{'Innodb_buffer_pool_pages_total'} // 0;
+    my $bp_pages_free  = $mystat{'Innodb_buffer_pool_pages_free'}  // 0;
+    my $bp_pages_used  = $bp_pages_total - $bp_pages_free;
+    my $bp_page_size   = $myvar{'innodb_page_size'} // 16384;
+    my $bp_total_bytes = $bp_pages_total * $bp_page_size;
+    my $bp_free_bytes  = $bp_pages_free * $bp_page_size;
+    my $bp_used_bytes  = $bp_pages_used * $bp_page_size;
+
+    my $innodb_log_info_html = '';
+    if ( mysql_version_ge( 8, 0, 30 ) ) {
+        if ( defined $myvar{'innodb_redo_log_capacity'} ) {
+            $innodb_log_info_html =
+"<tr><td class='px-6 py-2 font-semibold'>innodb_redo_log_capacity</td><td class='px-6 py-2 font-mono'>"
+              . hr_bytes( $myvar{'innodb_redo_log_capacity'} )
+              . "</td></tr>";
+        }
+        else {
+            $innodb_log_info_html =
+"<tr><td class='px-6 py-2 font-semibold'>innodb_redo_log_capacity</td><td class='px-6 py-2 font-mono text-slate-500'>N/A</td></tr>";
+        }
+    }
+    else {
+        my $log_file_size      = $myvar{'innodb_log_file_size'}      // 0;
+        my $log_files_in_group = $myvar{'innodb_log_files_in_group'} // 0;
+        my $total_log_size     = $log_file_size * $log_files_in_group;
+        $innodb_log_info_html =
+"<tr><td class='px-6 py-2 font-semibold'>innodb_log_file_size</td><td class='px-6 py-2 font-mono'>"
+          . hr_bytes($log_file_size)
+          . "</td></tr>"
+          . "<tr><td class='px-6 py-2 font-semibold'>innodb_log_files_in_group</td><td class='px-6 py-2 font-mono'>$log_files_in_group</td></tr>"
+          . "<tr><td class='px-6 py-2 font-semibold'>Total Log File Size</td><td class='px-6 py-2 font-mono'>"
+          . hr_bytes($total_log_size) . " ("
+          . ( $mycalc{'innodb_log_size_pct'} // 0 )
+          . "% of buffer pool)</td></tr>";
+    }
+
+    my $chunk_align_html = '';
+    if (   defined $myvar{'innodb_buffer_pool_chunk_size'}
+        && defined $myvar{'innodb_buffer_pool_instances'}
+        && $myvar{'innodb_buffer_pool_chunk_size'} > 0
+        && $myvar{'innodb_buffer_pool_instances'} > 0 )
+    {
+        my $num_chunks = int( ( $myvar{'innodb_buffer_pool_size'} // 0 ) /
+              $myvar{'innodb_buffer_pool_chunk_size'} );
+        my $expected_size = int( $myvar{'innodb_buffer_pool_chunk_size'} ) *
+          int( $myvar{'innodb_buffer_pool_instances'} );
+        my $is_aligned = (
+            int( $myvar{'innodb_buffer_pool_size'} // 0 )
+              % $expected_size == 0 );
+        my $align_status =
+          $is_aligned
+          ? "<span class='text-emerald-400 font-bold'>Aligned</span>"
+          : "<span class='text-rose-400 font-bold'>Not Aligned</span>";
+        $chunk_align_html =
+"<tr><td class='px-6 py-2 font-semibold'>innodb_buffer_pool_chunk_size</td><td class='px-6 py-2 font-mono'>"
+          . hr_bytes( $myvar{'innodb_buffer_pool_chunk_size'} )
+          . "</td></tr>"
+          . "<tr><td class='px-6 py-2 font-semibold'>InnoDB Buffer Pool Chunks</td><td class='px-6 py-2 font-mono'>$num_chunks (instances: "
+          . $myvar{'innodb_buffer_pool_instances'}
+          . ")</td></tr>"
+          . "<tr><td class='px-6 py-2 font-semibold'>Chunk Alignment Status</td><td class='px-6 py-2 font-mono'>$align_status</td></tr>";
+    }
+
+    my $innodb_write_rate_html = '';
+    my $innodb_os_log_written  = $mystat{'Innodb_os_log_written'} || 0;
+    my $uptime                 = $mystat{'Uptime'}                || 1;
+    if ( $uptime > 3600 ) {
+        my $hourly_rate = $innodb_os_log_written / ( $uptime / 3600 );
+        $innodb_write_rate_html =
+"<tr><td class='px-6 py-2 font-semibold'>Hourly InnoDB Log Write Rate</td><td class='px-6 py-2 font-mono'>"
+          . hr_bytes($hourly_rate)
+          . "/hour</td></tr>";
+    }
+    else {
+        $innodb_write_rate_html =
+"<tr><td class='px-6 py-2 font-semibold'>Total InnoDB OS Log Written</td><td class='px-6 py-2 font-mono'>"
+          . hr_bytes($innodb_os_log_written)
+          . " (uptime &lt; 1h)</td></tr>";
+    }
+
+    my $db_table_html = '';
+    foreach my $db ( sort @dblist ) {
+        my $info = $result{'Databases'}{$db};
+        next unless defined $info;
+        my $tbls   = $info->{'Tables'}     // 0;
+        my $rows   = $info->{'Rows'}       // 0;
+        my $d_size = $info->{'Data Size'}  // 0;
+        my $i_size = $info->{'Index Size'} // 0;
+        my $t_size = $info->{'Total Size'} // 0;
+
+        my $d_size_str =
+          ( $d_size =~ /^\d+$/ ) ? hr_bytes($d_size) : $d_size;
+        my $i_size_str =
+          ( $i_size =~ /^\d+$/ ) ? hr_bytes($i_size) : $i_size;
+        my $t_size_str =
+          ( $t_size =~ /^\d+$/ ) ? hr_bytes($t_size) : $t_size;
+
+        $db_table_html .=
+          sprintf( "<tr class='border-b border-slate-800/40'>"
+              . "<td class='px-6 py-2.5 font-semibold text-slate-300'>%s</td>"
+              . "<td class='px-6 py-2.5 font-mono'>%d</td>"
+              . "<td class='px-6 py-2.5 font-mono'>%d</td>"
+              . "<td class='px-6 py-2.5 font-mono'>%s</td>"
+              . "<td class='px-6 py-2.5 font-mono'>%s</td>"
+              . "<td class='px-6 py-2.5 font-mono font-bold text-blue-400'>%s</td>"
+              . "</tr>",
+            escape_html($db), $tbls, $rows, $d_size_str, $i_size_str,
+            $t_size_str );
+    }
+    if ( !$db_table_html ) {
+        $db_table_html =
+"<tr><td colspan='6' class='px-6 py-4 text-center text-slate-500 italic'>No user database statistics available.</td></tr>";
+    }
+
+    my $fragmented_tables_html = '';
+    if ( exists $result{'Tables'}{'Fragmented tables'}
+        && scalar @{ $result{'Tables'}{'Fragmented tables'} } > 0 )
+    {
+        foreach
+          my $table_line ( @{ $result{'Tables'}{'Fragmented tables'} } )
         {
-            foreach
-              my $table_line ( @{ $result{'Tables'}{'Fragmented tables'} } )
-            {
-                my ( $table_schema, $table_name, $engine, $data_free ) =
-                  split /\t/msx, $table_line;
-                my $free_mb  = $data_free / 1024 / 1024;
-                my $free_str = sprintf( "%.2f MB", $free_mb );
-                my $sql =
-                  ( $engine eq 'InnoDB' )
-                  ? "ALTER TABLE `$table_schema`.`$table_name` FORCE;"
-                  : "OPTIMIZE TABLE `$table_schema`.`$table_name`;";
-                $fragmented_tables_html .= sprintf(
+            my ( $table_schema, $table_name, $engine, $data_free ) =
+              split /\t/msx, $table_line;
+            my $free_mb  = $data_free / 1024 / 1024;
+            my $free_str = sprintf( "%.2f MB", $free_mb );
+            my $sql =
+              ( $engine eq 'InnoDB' )
+              ? "ALTER TABLE `$table_schema`.`$table_name` FORCE;"
+              : "OPTIMIZE TABLE `$table_schema`.`$table_name`;";
+            $fragmented_tables_html .= sprintf(
+                "<tr class='border-b border-slate-800/40'>"
+                  . "<td class='px-6 py-2.5 font-semibold text-slate-300'>%s.%s</td>"
+                  . "<td class='px-6 py-2.5 font-mono'>%s</td>"
+                  . "<td class='px-6 py-2.5 font-mono text-rose-400 font-bold'>%s</td>"
+                  . "<td class='px-6 py-2.5 font-mono text-xs select-all text-slate-400 bg-slate-950/30 rounded px-2 py-1'>%s</td>"
+                  . "</tr>",
+                escape_html($table_schema),
+                escape_html($table_name),
+                escape_html($engine), $free_str, escape_html($sql)
+            );
+        }
+    }
+    if ( !$fragmented_tables_html ) {
+        $fragmented_tables_html =
+"<tr><td colspan='4' class='px-6 py-4 text-center text-emerald-400 italic font-semibold'>No fragmented tables found.</td></tr>";
+    }
+
+    my $no_pk_tables_html = '';
+    if ( exists $result{'Tables without PK'}
+        && scalar @{ $result{'Tables without PK'} } > 0 )
+    {
+        foreach my $badtable ( @{ $result{'Tables without PK'} } ) {
+            my ( $schema, $table ) = split /,/, $badtable, 2;
+            if ( !defined $table ) {
+                $schema = '';
+                $table  = $badtable;
+            }
+            $no_pk_tables_html .=
+              sprintf( "<tr class='border-b border-slate-800/40'>"
+                  . "<td class='px-6 py-2.5 font-semibold text-slate-300'>%s.%s</td>"
+                  . "<td class='px-6 py-2.5 font-mono text-xs text-rose-400'>Add explicit primary key for performance, maintenance, and replication stability.</td>"
+                  . "</tr>",
+                escape_html($schema), escape_html($table) );
+        }
+    }
+    if ( !$no_pk_tables_html ) {
+        $no_pk_tables_html =
+"<tr><td colspan='2' class='px-6 py-4 text-center text-emerald-400 italic font-semibold'>All base tables have a primary key or unique index.</td></tr>";
+    }
+
+    my $redundant_indexes_html = '';
+    my $unused_indexes_html    = '';
+    foreach my $item (@modeling) {
+        if ( ref($item) eq 'HASH' ) {
+            if ( ( $item->{type} // '' ) eq 'redundant_index' ) {
+                my $schema   = $item->{schema}         // '';
+                my $table    = $item->{table}          // '';
+                my $index    = $item->{index}          // '';
+                my $dominant = $item->{dominant_index} // '';
+                my $sql      = $item->{sql}            // '';
+                $redundant_indexes_html .= sprintf(
                     "<tr class='border-b border-slate-800/40'>"
                       . "<td class='px-6 py-2.5 font-semibold text-slate-300'>%s.%s</td>"
-                      . "<td class='px-6 py-2.5 font-mono'>%s</td>"
-                      . "<td class='px-6 py-2.5 font-mono text-rose-400 font-bold'>%s</td>"
+                      . "<td class='px-6 py-2.5 font-mono text-rose-400'>%s</td>"
+                      . "<td class='px-6 py-2.5 font-mono text-slate-400'>redundant of %s</td>"
                       . "<td class='px-6 py-2.5 font-mono text-xs select-all text-slate-400 bg-slate-950/30 rounded px-2 py-1'>%s</td>"
                       . "</tr>",
-                    escape_html($table_schema),
-                    escape_html($table_name),
-                    escape_html($engine), $free_str, escape_html($sql)
+                    escape_html($schema), escape_html($table),
+                    escape_html($index),  escape_html($dominant),
+                    escape_html($sql)
+                );
+            }
+            elsif ( ( $item->{type} // '' ) eq 'unused_index' ) {
+                my $schema = $item->{schema} // '';
+                my $table  = $item->{table}  // '';
+                my $index  = $item->{index}  // '';
+                my $sql    = $item->{sql}    // '';
+                $unused_indexes_html .= sprintf(
+                    "<tr class='border-b border-slate-800/40'>"
+                      . "<td class='px-6 py-2.5 font-semibold text-slate-300'>%s.%s</td>"
+                      . "<td class='px-6 py-2.5 font-mono text-amber-400'>%s</td>"
+                      . "<td class='px-6 py-2.5 font-mono text-xs select-all text-slate-400 bg-slate-950/30 rounded px-2 py-1'>%s</td>"
+                      . "</tr>",
+                    escape_html($schema), escape_html($table),
+                    escape_html($index),  escape_html($sql)
                 );
             }
         }
-        if ( !$fragmented_tables_html ) {
-            $fragmented_tables_html =
-"<tr><td colspan='4' class='px-6 py-4 text-center text-emerald-400 italic font-semibold'>No fragmented tables found.</td></tr>";
-        }
-
-        my $no_pk_tables_html = '';
-        if ( exists $result{'Tables without PK'}
-            && scalar @{ $result{'Tables without PK'} } > 0 )
-        {
-            foreach my $badtable ( @{ $result{'Tables without PK'} } ) {
-                my ( $schema, $table ) = split /,/, $badtable, 2;
-                if ( !defined $table ) {
-                    $schema = '';
-                    $table  = $badtable;
-                }
-                $no_pk_tables_html .=
-                  sprintf( "<tr class='border-b border-slate-800/40'>"
-                      . "<td class='px-6 py-2.5 font-semibold text-slate-300'>%s.%s</td>"
-                      . "<td class='px-6 py-2.5 font-mono text-xs text-rose-400'>Add explicit primary key for performance, maintenance, and replication stability.</td>"
-                      . "</tr>",
-                    escape_html($schema), escape_html($table) );
-            }
-        }
-        if ( !$no_pk_tables_html ) {
-            $no_pk_tables_html =
-"<tr><td colspan='2' class='px-6 py-4 text-center text-emerald-400 italic font-semibold'>All base tables have a primary key or unique index.</td></tr>";
-        }
-
-        my $redundant_indexes_html = '';
-        my $unused_indexes_html    = '';
-        foreach my $item (@modeling) {
-            if ( ref($item) eq 'HASH' ) {
-                if ( ( $item->{type} // '' ) eq 'redundant_index' ) {
-                    my $schema   = $item->{schema}         // '';
-                    my $table    = $item->{table}          // '';
-                    my $index    = $item->{index}          // '';
-                    my $dominant = $item->{dominant_index} // '';
-                    my $sql      = $item->{sql}            // '';
-                    $redundant_indexes_html .= sprintf(
-                        "<tr class='border-b border-slate-800/40'>"
-                          . "<td class='px-6 py-2.5 font-semibold text-slate-300'>%s.%s</td>"
-                          . "<td class='px-6 py-2.5 font-mono text-rose-400'>%s</td>"
-                          . "<td class='px-6 py-2.5 font-mono text-slate-400'>redundant of %s</td>"
-                          . "<td class='px-6 py-2.5 font-mono text-xs select-all text-slate-400 bg-slate-950/30 rounded px-2 py-1'>%s</td>"
-                          . "</tr>",
-                        escape_html($schema), escape_html($table),
-                        escape_html($index),  escape_html($dominant),
-                        escape_html($sql)
-                    );
-                }
-                elsif ( ( $item->{type} // '' ) eq 'unused_index' ) {
-                    my $schema = $item->{schema} // '';
-                    my $table  = $item->{table}  // '';
-                    my $index  = $item->{index}  // '';
-                    my $sql    = $item->{sql}    // '';
-                    $unused_indexes_html .= sprintf(
-                        "<tr class='border-b border-slate-800/40'>"
-                          . "<td class='px-6 py-2.5 font-semibold text-slate-300'>%s.%s</td>"
-                          . "<td class='px-6 py-2.5 font-mono text-amber-400'>%s</td>"
-                          . "<td class='px-6 py-2.5 font-mono text-xs select-all text-slate-400 bg-slate-950/30 rounded px-2 py-1'>%s</td>"
-                          . "</tr>",
-                        escape_html($schema), escape_html($table),
-                        escape_html($index),  escape_html($sql)
-                    );
-                }
-            }
-        }
-        if ( !$redundant_indexes_html ) {
-            $redundant_indexes_html =
+    }
+    if ( !$redundant_indexes_html ) {
+        $redundant_indexes_html =
 "<tr><td colspan='4' class='px-6 py-4 text-center text-emerald-400 italic font-semibold'>No redundant indexes detected.</td></tr>";
-        }
-        if ( !$unused_indexes_html ) {
-            $unused_indexes_html =
+    }
+    if ( !$unused_indexes_html ) {
+        $unused_indexes_html =
 "<tr><td colspan='3' class='px-6 py-4 text-center text-emerald-400 italic font-semibold'>No unused indexes detected.</td></tr>";
-        }
+    }
 
-        # Prioritized Top Findings lists
-        my @general_top     = get_top_findings( \@generalrec );
-        my @storage_top     = get_top_findings( \@adjvars );
-        my @security_top    = get_top_findings( \@secrec );
-        my @replication_top = get_top_findings( \@repl_recs );
-        my @modeling_top    = get_top_findings( \@modeling );
+    # Prioritized Top Findings lists
+    my @general_top     = get_top_findings( \@generalrec );
+    my @storage_top     = get_top_findings( \@adjvars );
+    my @security_top    = get_top_findings( \@secrec );
+    my @replication_top = get_top_findings( \@repl_recs );
+    my @modeling_top    = get_top_findings( \@modeling );
 
-        my $format_top_findings = sub {
-            my ( $title, $findings_ref ) = @_;
-            my @findings = @$findings_ref;
-            if ( !@findings ) {
-                return
-"<div class='bg-slate-900/40 border border-slate-800 rounded-xl p-4 flex flex-col justify-between h-full'>"
-                  . "<h4 class='text-xs font-bold text-slate-400 uppercase tracking-wider flex justify-between items-center gap-2 mb-3'><span>$title</span><span class='text-[10px] font-bold text-emerald-400 bg-emerald-500/10 px-2 py-0.5 rounded-full border border-emerald-500/20 whitespace-nowrap shrink-0'>🟢 Optimal</span></h4>"
-                  . "<p class='text-xs text-slate-500 italic py-2'>No critical issues or recommendations detected in this area.</p>"
-                  . "</div>";
-            }
-            my $items_html = '';
-            foreach my $f (@findings) {
-                my $badge_color =
-                  ( $f->{badge} eq 'Critical' )
-                  ? 'text-rose-400 bg-rose-500/10 border-rose-500/20'
-                  : 'text-amber-400 bg-amber-500/10 border-amber-500/20';
-                $items_html .=
-"<li class='flex items-start gap-2 py-1.5 border-b border-slate-800/30 last:border-0'>"
-                  . "<span class='text-[9px] uppercase font-extrabold px-1.5 py-0.5 rounded border $badge_color shrink-0'>"
-                  . $f->{badge}
-                  . "</span>"
-                  . "<span class='text-xs text-slate-300 break-all min-w-0'>"
-                  . escape_html( $f->{text} )
-                  . "</span>" . "</li>";
-            }
-            return
-"<div class='bg-slate-900/40 border border-slate-800 rounded-xl p-4 flex flex-col justify-between h-full'>"
-              . "<h4 class='text-xs font-bold text-slate-400 uppercase tracking-wider flex justify-between items-center gap-2 mb-3'><span>$title</span><span class='text-[10px] font-bold text-amber-400 bg-amber-500/10 px-2 py-0.5 rounded-full border border-amber-500/20 whitespace-nowrap shrink-0'>⚠️ Action Required</span></h4>"
-              . "<ul class='space-y-1'>$items_html</ul>"
-              . "</div>";
-        };
+    my $gen_findings_html =
+      _render_html_top_findings( 'General Stats', \@general_top );
+    my $store_findings_html =
+      _render_html_top_findings( 'Storage & Performance', \@storage_top );
+    my $sec_findings_html =
+      _render_html_top_findings( 'Security & Compliance', \@security_top );
+    my $repl_findings_html =
+      _render_html_top_findings( 'Replication & HA', \@replication_top );
+    my $model_findings_html =
+      _render_html_top_findings( 'SQL Modeling', \@modeling_top );
+    # Throughput Efficiency Index
+    my $tei_qps   = $result{'ThroughputEfficiency'}{'QPS'} // 0.0;
+    my $tei_reads = $result{'ThroughputEfficiency'}{'LogicalReadsSec'}
+      // 0.0;
+    my $tei_index = $result{'ThroughputEfficiency'}{'Index'} // 0.00000;
 
-        my $gen_findings_html =
-          $format_top_findings->( 'General Stats', \@general_top );
-        my $store_findings_html =
-          $format_top_findings->( 'Storage & Performance', \@storage_top );
-        my $sec_findings_html =
-          $format_top_findings->( 'Security & Compliance', \@security_top );
-        my $repl_findings_html =
-          $format_top_findings->( 'Replication & HA', \@replication_top );
-        my $model_findings_html =
-          $format_top_findings->( 'SQL Modeling', \@modeling_top );
+    # Resource Saturation Heatmap
+    my $sat_cpu  = $result{'ResourceSaturation'}{'CPU'}         // 0;
+    my $sat_mem  = $result{'ResourceSaturation'}{'Memory'}      // 0;
+    my $sat_conn = $result{'ResourceSaturation'}{'Connections'} // 0;
+    my $sat_io   = $result{'ResourceSaturation'}{'IO'}          // 0;
 
-        # Throughput Efficiency Index
-        my $tei_qps   = $result{'ThroughputEfficiency'}{'QPS'} // 0.0;
-        my $tei_reads = $result{'ThroughputEfficiency'}{'LogicalReadsSec'}
-          // 0.0;
-        my $tei_index = $result{'ThroughputEfficiency'}{'Index'} // 0.00000;
+    my $cpu_color  = _html_saturation_color($sat_cpu);
+    my $mem_color  = _html_saturation_color($sat_mem);
+    my $conn_color = _html_saturation_color($sat_conn);
+    my $io_color   = _html_saturation_color($sat_io);
 
-        # Resource Saturation Heatmap
-        my $sat_cpu  = $result{'ResourceSaturation'}{'CPU'}         // 0;
-        my $sat_mem  = $result{'ResourceSaturation'}{'Memory'}      // 0;
-        my $sat_conn = $result{'ResourceSaturation'}{'Connections'} // 0;
-        my $sat_io   = $result{'ResourceSaturation'}{'IO'}          // 0;
-
-        my $get_sat_color = sub {
-            my $val = shift;
-            return $val > 85
-              ? 'bg-rose-500'
-              : ( $val > 60 ? 'bg-amber-400' : 'bg-emerald-500' );
-        };
-        my $cpu_color  = $get_sat_color->($sat_cpu);
-        my $mem_color  = $get_sat_color->($sat_mem);
-        my $conn_color = $get_sat_color->($sat_conn);
-        my $io_color   = $get_sat_color->($sat_io);
-
-        # Historical Trend Deltas
-        my $historical_deltas_html = '';
-        if ( defined $result{'Trends'} ) {
-            my $qps_delta   = $result{'Trends'}{'QPS'}           // 'N/A';
-            my $score_delta = $result{'Trends'}{'HealthScore'}   // 'N/A';
-            my $size_delta  = $result{'Trends'}{'TotalDataSize'} // 'N/A';
-            my $sec_deltas  = '';
-            foreach my $sec ( 'General', 'Storage', 'Security', 'Replication',
-                'Modeling' )
-            {
-                my $d = $result{'Trends'}{'Sectional'}{$sec} // 'N/A';
-                $sec_deltas .=
+    # Historical Trend Deltas
+    my $historical_deltas_html = '';
+    if ( defined $result{'Trends'} ) {
+        my $qps_delta   = $result{'Trends'}{'QPS'}           // 'N/A';
+        my $score_delta = $result{'Trends'}{'HealthScore'}   // 'N/A';
+        my $size_delta  = $result{'Trends'}{'TotalDataSize'} // 'N/A';
+        my $sec_deltas  = '';
+        foreach my $sec ( 'General', 'Storage', 'Security', 'Replication',
+            'Modeling' )
+        {
+            my $d = $result{'Trends'}{'Sectional'}{$sec} // 'N/A';
+            $sec_deltas .=
 "<div class='text-xs text-slate-400'><span class='font-semibold'>$sec:</span> $d</div>";
-            }
-            $historical_deltas_html = <<"HTML";
-                <div class="bg-slate-900/40 border border-slate-800 rounded-2xl p-6 shadow-xl">
-                    <h3 class="text-sm font-bold text-slate-400 uppercase tracking-wider mb-4"><i class="fas fa-history text-indigo-400 mr-2"></i>Historical Performance Deltas</h3>
-                    <div class="space-y-3">
-                        <div class="text-xs text-slate-400"><span class="font-semibold">QPS:</span> $qps_delta</div>
-                        <div class="text-xs text-slate-400"><span class="font-semibold">Health Score:</span> $score_delta</div>
-                        <div class="text-xs text-slate-400"><span class="font-semibold">Data Size:</span> $size_delta</div>
-                        <div class="border-t border-slate-800/60 pt-3 mt-3">
-                            <h4 class="text-[11px] font-bold text-slate-500 uppercase tracking-wider mb-2">Sectional Score Trends</h4>
-                            $sec_deltas
-                        </div>
+        }
+        $historical_deltas_html = <<"HTML";
+            <div class="bg-slate-900/40 border border-slate-800 rounded-2xl p-6 shadow-xl">
+                <h3 class="text-sm font-bold text-slate-400 uppercase tracking-wider mb-4"><i class="fas fa-history text-indigo-400 mr-2"></i>Historical Performance Deltas</h3>
+                <div class="space-y-3">
+                    <div class="text-xs text-slate-400"><span class="font-semibold">QPS:</span> $qps_delta</div>
+                    <div class="text-xs text-slate-400"><span class="font-semibold">Health Score:</span> $score_delta</div>
+                    <div class="text-xs text-slate-400"><span class="font-semibold">Data Size:</span> $size_delta</div>
+                    <div class="border-t border-slate-800/60 pt-3 mt-3">
+                        <h4 class="text-[11px] font-bold text-slate-500 uppercase tracking-wider mb-2">Sectional Score Trends</h4>
+                        $sec_deltas
                     </div>
                 </div>
+            </div>
 HTML
+    }
+
+    # Determine health score color class
+    my $score_color_class =
+      $score > 80
+      ? 'text-emerald-400'
+      : ( $score > 50 ? 'text-amber-400' : 'text-rose-500' );
+    my $score_bg_class =
+      $score > 80 ? 'bg-emerald-500/10 border-emerald-500/30'
+      : (
+        $score > 50 ? 'bg-amber-500/10 border-amber-500/30'
+        : 'bg-rose-500/10 border-rose-500/30'
+      );
+
+    # Timestamp
+    my $timestamp  = scalar localtime;
+    my $db_ver     = escape_html( $myvar{'version'} );
+    my $db_comment = escape_html( $myvar{'version_comment'} // 'N/A' );
+    my $json_meta  = _html_esc_script_json(
+        {
+            host      => $report_host,
+            port      => $report_port,
+            version   => ( $myvar{'version'} // 'unknown' ),
+            timestamp => $timestamp
         }
+    );
 
-        # Determine health score color class
-        my $score_color_class =
-          $score > 80
-          ? 'text-emerald-400'
-          : ( $score > 50 ? 'text-amber-400' : 'text-rose-500' );
-        my $score_bg_class =
-          $score > 80 ? 'bg-emerald-500/10 border-emerald-500/30'
-          : (
-            $score > 50 ? 'bg-amber-500/10 border-amber-500/30'
-            : 'bg-rose-500/10 border-rose-500/30'
-          );
+    my $circle_offset = 264 - ( 264 * $score / 100 );
+    my $badge_text =
+      $score >= 90
+      ? 'Excellent Health'
+      : ( $score >= 70 ? 'Good Health' : 'Action Required' );
+    my $perf_width = int( $perf_score * 100 / 40 );
+    my $sec_width  = int( $sec_score * 100 / 30 );
+    my $res_width  = int( $res_score * 100 / 30 );
 
-        # Timestamp
-        my $timestamp  = scalar localtime;
-        my $db_ver     = escape_html( $myvar{'version'} );
-        my $db_comment = escape_html( $myvar{'version_comment'} // 'N/A' );
-        my $json_meta  = $esc_script_json->(
-            {
-                host      => $report_host,
-                port      => $report_port,
-                version   => ( $myvar{'version'} // 'unknown' ),
-                timestamp => $timestamp
-            }
-        );
+    return {
+        'score' => $score,
+        'details' => $details,
+        'perf_score' => $perf_score,
+        'sec_score' => $sec_score,
+        'res_score' => $res_score,
+        'report_host' => $report_host,
+        'report_port' => $report_port,
+        'general_rec_html' => $general_rec_html,
+        'adjvars_html' => $adjvars_html,
+        'modeling_html' => $modeling_html,
+        'secrec_html' => $secrec_html,
+        'sysrec_html' => $sysrec_html,
+        'connections_rec_html' => $connections_rec_html,
+        'performance_rec_html' => $performance_rec_html,
+        'replication_rec_html' => $replication_rec_html,
+        'raw_output_html' => $raw_output_html,
+        'kpi_gen' => $kpi_gen,
+        'kpi_stor' => $kpi_stor,
+        'kpi_sec' => $kpi_sec,
+        'kpi_repl' => $kpi_repl,
+        'kpi_mode' => $kpi_mode,
+        'json_myvar' => $json_myvar,
+        'json_mystat' => $json_mystat,
+        'json_mycalc' => $json_mycalc,
+        'json_general' => $json_general,
+        'json_adjvars' => $json_adjvars,
+        'json_secrec' => $json_secrec,
+        'json_sysrec' => $json_sysrec,
+        'json_modeling' => $json_modeling,
+        'bp_reads' => $bp_reads,
+        'bp_reqs' => $bp_reqs,
+        'bp_hit_pct' => $bp_hit_pct,
+        'threads_created' => $threads_created,
+        'connections' => $connections,
+        'thread_cache_hit_pct' => $thread_cache_hit_pct,
+        'tmp_disk' => $tmp_disk,
+        'tmp_total' => $tmp_total,
+        'tmp_mem_pct' => $tmp_mem_pct,
+        'tmp_disk_pct' => $tmp_disk_pct,
+        'db_count' => $db_count,
+        'total_tables' => $total_tables,
+        'engines_table_html' => $engines_table_html,
+        'engines_status_html' => $engines_status_html,
+        'frg_count' => $frg_count,
+        'no_pk_count' => $no_pk_count,
+        'unused_index_count' => $unused_index_count,
+        'redundant_index_count' => $redundant_index_count,
+        'bp_pages_total' => $bp_pages_total,
+        'bp_pages_free' => $bp_pages_free,
+        'bp_pages_used' => $bp_pages_used,
+        'bp_page_size' => $bp_page_size,
+        'bp_total_bytes' => $bp_total_bytes,
+        'bp_free_bytes' => $bp_free_bytes,
+        'bp_used_bytes' => $bp_used_bytes,
+        'innodb_log_info_html' => $innodb_log_info_html,
+        'chunk_align_html' => $chunk_align_html,
+        'innodb_write_rate_html' => $innodb_write_rate_html,
+        'innodb_os_log_written' => $innodb_os_log_written,
+        'uptime' => $uptime,
+        'db_table_html' => $db_table_html,
+        'fragmented_tables_html' => $fragmented_tables_html,
+        'no_pk_tables_html' => $no_pk_tables_html,
+        'redundant_indexes_html' => $redundant_indexes_html,
+        'unused_indexes_html' => $unused_indexes_html,
+        'gen_findings_html' => $gen_findings_html,
+        'store_findings_html' => $store_findings_html,
+        'sec_findings_html' => $sec_findings_html,
+        'repl_findings_html' => $repl_findings_html,
+        'model_findings_html' => $model_findings_html,
+        'tei_qps' => $tei_qps,
+        'tei_reads' => $tei_reads,
+        'tei_index' => $tei_index,
+        'sat_cpu' => $sat_cpu,
+        'sat_mem' => $sat_mem,
+        'sat_conn' => $sat_conn,
+        'sat_io' => $sat_io,
+        'cpu_color' => $cpu_color,
+        'mem_color' => $mem_color,
+        'conn_color' => $conn_color,
+        'io_color' => $io_color,
+        'historical_deltas_html' => $historical_deltas_html,
+        'score_color_class' => $score_color_class,
+        'score_bg_class' => $score_bg_class,
+        'timestamp' => $timestamp,
+        'db_ver' => $db_ver,
+        'db_comment' => $db_comment,
+        'json_meta' => $json_meta,
+        'circle_offset' => $circle_offset,
+        'badge_text' => $badge_text,
+        'perf_width' => $perf_width,
+        'sec_width' => $sec_width,
+        'res_width' => $res_width,
+    };
+}
 
-        my $circle_offset = 264 - ( 264 * $score / 100 );
-        my $badge_text =
-          $score >= 90
-          ? 'Excellent Health'
-          : ( $score >= 70 ? 'Good Health' : 'Action Required' );
-        my $perf_width = int( $perf_score * 100 / 40 );
-        my $sec_width  = int( $sec_score * 100 / 30 );
-        my $res_width  = int( $res_score * 100 / 30 );
-
-        my $html_content = <<"HTML";
+sub _render_html_report_document {
+    my ($ctx) = @_;
+    my $score = $ctx->{'score'};
+    my $details = $ctx->{'details'};
+    my $perf_score = $ctx->{'perf_score'};
+    my $sec_score = $ctx->{'sec_score'};
+    my $res_score = $ctx->{'res_score'};
+    my $report_host = $ctx->{'report_host'};
+    my $report_port = $ctx->{'report_port'};
+    my $general_rec_html = $ctx->{'general_rec_html'};
+    my $adjvars_html = $ctx->{'adjvars_html'};
+    my $modeling_html = $ctx->{'modeling_html'};
+    my $secrec_html = $ctx->{'secrec_html'};
+    my $sysrec_html = $ctx->{'sysrec_html'};
+    my $connections_rec_html = $ctx->{'connections_rec_html'};
+    my $performance_rec_html = $ctx->{'performance_rec_html'};
+    my $replication_rec_html = $ctx->{'replication_rec_html'};
+    my $raw_output_html = $ctx->{'raw_output_html'};
+    my $kpi_gen = $ctx->{'kpi_gen'};
+    my $kpi_stor = $ctx->{'kpi_stor'};
+    my $kpi_sec = $ctx->{'kpi_sec'};
+    my $kpi_repl = $ctx->{'kpi_repl'};
+    my $kpi_mode = $ctx->{'kpi_mode'};
+    my $json_myvar = $ctx->{'json_myvar'};
+    my $json_mystat = $ctx->{'json_mystat'};
+    my $json_mycalc = $ctx->{'json_mycalc'};
+    my $json_general = $ctx->{'json_general'};
+    my $json_adjvars = $ctx->{'json_adjvars'};
+    my $json_secrec = $ctx->{'json_secrec'};
+    my $json_sysrec = $ctx->{'json_sysrec'};
+    my $json_modeling = $ctx->{'json_modeling'};
+    my $bp_reads = $ctx->{'bp_reads'};
+    my $bp_reqs = $ctx->{'bp_reqs'};
+    my $bp_hit_pct = $ctx->{'bp_hit_pct'};
+    my $threads_created = $ctx->{'threads_created'};
+    my $connections = $ctx->{'connections'};
+    my $thread_cache_hit_pct = $ctx->{'thread_cache_hit_pct'};
+    my $tmp_disk = $ctx->{'tmp_disk'};
+    my $tmp_total = $ctx->{'tmp_total'};
+    my $tmp_mem_pct = $ctx->{'tmp_mem_pct'};
+    my $tmp_disk_pct = $ctx->{'tmp_disk_pct'};
+    my $db_count = $ctx->{'db_count'};
+    my $total_tables = $ctx->{'total_tables'};
+    my $engines_table_html = $ctx->{'engines_table_html'};
+    my $engines_status_html = $ctx->{'engines_status_html'};
+    my $frg_count = $ctx->{'frg_count'};
+    my $no_pk_count = $ctx->{'no_pk_count'};
+    my $unused_index_count = $ctx->{'unused_index_count'};
+    my $redundant_index_count = $ctx->{'redundant_index_count'};
+    my $bp_pages_total = $ctx->{'bp_pages_total'};
+    my $bp_pages_free = $ctx->{'bp_pages_free'};
+    my $bp_pages_used = $ctx->{'bp_pages_used'};
+    my $bp_page_size = $ctx->{'bp_page_size'};
+    my $bp_total_bytes = $ctx->{'bp_total_bytes'};
+    my $bp_free_bytes = $ctx->{'bp_free_bytes'};
+    my $bp_used_bytes = $ctx->{'bp_used_bytes'};
+    my $innodb_log_info_html = $ctx->{'innodb_log_info_html'};
+    my $chunk_align_html = $ctx->{'chunk_align_html'};
+    my $innodb_write_rate_html = $ctx->{'innodb_write_rate_html'};
+    my $innodb_os_log_written = $ctx->{'innodb_os_log_written'};
+    my $uptime = $ctx->{'uptime'};
+    my $db_table_html = $ctx->{'db_table_html'};
+    my $fragmented_tables_html = $ctx->{'fragmented_tables_html'};
+    my $no_pk_tables_html = $ctx->{'no_pk_tables_html'};
+    my $redundant_indexes_html = $ctx->{'redundant_indexes_html'};
+    my $unused_indexes_html = $ctx->{'unused_indexes_html'};
+    my $gen_findings_html = $ctx->{'gen_findings_html'};
+    my $store_findings_html = $ctx->{'store_findings_html'};
+    my $sec_findings_html = $ctx->{'sec_findings_html'};
+    my $repl_findings_html = $ctx->{'repl_findings_html'};
+    my $model_findings_html = $ctx->{'model_findings_html'};
+    my $tei_qps = $ctx->{'tei_qps'};
+    my $tei_reads = $ctx->{'tei_reads'};
+    my $tei_index = $ctx->{'tei_index'};
+    my $sat_cpu = $ctx->{'sat_cpu'};
+    my $sat_mem = $ctx->{'sat_mem'};
+    my $sat_conn = $ctx->{'sat_conn'};
+    my $sat_io = $ctx->{'sat_io'};
+    my $cpu_color = $ctx->{'cpu_color'};
+    my $mem_color = $ctx->{'mem_color'};
+    my $conn_color = $ctx->{'conn_color'};
+    my $io_color = $ctx->{'io_color'};
+    my $historical_deltas_html = $ctx->{'historical_deltas_html'};
+    my $score_color_class = $ctx->{'score_color_class'};
+    my $score_bg_class = $ctx->{'score_bg_class'};
+    my $timestamp = $ctx->{'timestamp'};
+    my $db_ver = $ctx->{'db_ver'};
+    my $db_comment = $ctx->{'db_comment'};
+    my $json_meta = $ctx->{'json_meta'};
+    my $circle_offset = $ctx->{'circle_offset'};
+    my $badge_text = $ctx->{'badge_text'};
+    my $perf_width = $ctx->{'perf_width'};
+    my $sec_width = $ctx->{'sec_width'};
+    my $res_width = $ctx->{'res_width'};
+    my $report_host_html = escape_html($report_host);
+    my $report_port_html = escape_html($report_port);
+    my $html_content     = <<"HTML";
 <!DOCTYPE html>
 <html lang="en">
 <head>
@@ -17485,7 +17726,7 @@ HTML
             <div>
                 <h1 class="text-3xl font-extrabold bg-gradient-to-r from-blue-400 via-cyan-400 to-indigo-400 bg-clip-text text-transparent tracking-tight">MySQLTuner Audit Report</h1>
                 <p class="text-slate-400 mt-1.5 text-sm flex flex-wrap items-center gap-x-3 gap-y-1">
-                    <span><i class="fas fa-database text-blue-400 mr-1.5"></i>$db_ver ($db_comment) at $report_host:$report_port</span>
+                    <span><i class="fas fa-database text-blue-400 mr-1.5"></i>$db_ver ($db_comment) at $report_host_html:$report_port_html</span>
                     <span class="text-slate-700">•</span>
                     <span><i class="fas fa-tools text-indigo-400 mr-1.5"></i>Tuner $tunerversion</span>
                 </p>
@@ -18593,14 +18834,20 @@ HTML
 </body>
 </html>
 HTML
+    return $html_content;
+}
 
-        open my $rfh, '>', $opt{'reportfile'}
-          or die "Unable to open $opt{'reportfile'} in write mode: $!";
-        print $rfh $html_content;
-        close $rfh;
-        goodprint "HTML Report successfully generated: " . $opt{'reportfile'};
-    }
+sub _dump_html_report {
+    my $ctx          = _build_html_report_context();
+    my $html_content = _render_html_report_document($ctx);
+    open my $rfh, '>', $opt{'reportfile'}
+      or die "Unable to open $opt{'reportfile'} in write mode: $!";
+    print {$rfh} $html_content;
+    close $rfh;
+    goodprint "HTML Report successfully generated: " . $opt{'reportfile'};
+}
 
+sub _dump_structured_export {
     my $sanitized_res;
     if ( $opt{'json'} || $opt{'yaml'} ) {
         $sanitized_res = _sanitized_result_for_export( \%result );
@@ -18614,37 +18861,33 @@ HTML
         }
 
         my $json = JSON::PP->new->allow_nonref->canonical;
-        print $json->utf8(1)->pretty( ( $opt{'prettyjson'} ? 1 : 0 ) )
-          ->encode($sanitized_res)
-          unless ( $opt{'silent'} );
-
-        if ( $opt{'outputfile'} ) {
-            close_outputfile();
-            unlink $opt{'outputfile'} if ( -e $opt{'outputfile'} );
-            open my $ofh, q(>), $opt{'outputfile'}
-              or die
-"Unable to open $opt{'outputfile'} in write mode. please check permissions for this file or directory";
-            print $ofh $json->utf8(1)->pretty( ( $opt{'prettyjson'} ? 1 : 0 ) )
-              ->encode($sanitized_res);
-            close $ofh;
-        }
+        my $payload =
+          $json->utf8(1)->pretty( ( $opt{'prettyjson'} ? 1 : 0 ) )
+          ->encode($sanitized_res);
+        print $payload unless ( $opt{'silent'} );
+        _write_outputfile_payload($payload);
     }
 
     if ( $opt{'yaml'} ) {
         my $yaml_str = _to_yaml($sanitized_res);
         print $yaml_str unless ( $opt{'silent'} );
-
-        if ( $opt{'outputfile'} ) {
-            close_outputfile();
-            unlink $opt{'outputfile'} if ( -e $opt{'outputfile'} );
-            open my $ofh, q(>), $opt{'outputfile'}
-              or die
-"Unable to open $opt{'outputfile'} in write mode. please check permissions for this file or directory";
-            print $ofh $yaml_str;
-            close $ofh;
-        }
+        _write_outputfile_payload($yaml_str);
     }
     return 0;
+}
+
+sub dump_result {
+    _dump_agent_json() if $opt{'agent-json'};
+
+    if ( $opt{'json'} && $opt{'yaml'} ) {
+        print STDERR "ERROR: --json and --yaml are mutually exclusive\n";
+        return 1;
+    }
+
+    debugprint "HTML REPORT: " . ( $opt{'reportfile'} // 'undef' );
+    _dump_html_report() if defined $opt{'reportfile'};
+
+    return _dump_structured_export();
 }
 
 sub which {
@@ -18870,7 +19113,6 @@ sub dump_csv_files {
         }
 
         my $sql_file = "$opt{dumpdir}/schema_$db.sql";
-        my $gzip_bin = which('gzip');
         my $err_null =
           get_transport_prefix() ? '/dev/null' : ( $devnull // '/dev/null' );
         my $db_arg = _shell_quote($db);
@@ -18883,21 +19125,16 @@ sub dump_csv_files {
         my $end_time   = get_time();
         my $duration   = $end_time - $start_time;
 
-        if ( $opt{'compress-dump'} && $gzip_bin ) {
-            $sql_file .= ".gz";
-            my $escaped_file = $sql_file;
-            $escaped_file =~ s/'/'\\''/g;
-            if ( open( my $gfh, '|-', "$gzip_bin -c > '$escaped_file'" ) ) {
-                print $gfh $dump_sql;
-                close $gfh;
-                $is_compressed = 1;
-            }
-        }
-        else {
-            if ( open( my $sfh, '>', $sql_file ) ) {
-                print $sfh $dump_sql;
-                close $sfh;
-            }
+        my $write_ok = eval {
+            ( $sql_file, $is_compressed ) = _write_dump_output(
+                $sql_file, $dump_sql, $opt{'compress-dump'} ? 1 : 0
+            );
+            1;
+        };
+        if ( !$write_ok ) {
+            warn "Unable to write dump file $sql_file: $@";
+            unlink $sql_file, "$sql_file.gz";
+            next;
         }
         chmod( 0600, $sql_file ) if -e $sql_file;
 
