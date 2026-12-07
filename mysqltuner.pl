@@ -1862,9 +1862,9 @@ sub check_replication_advanced {
 
         # Multi-Source Channel Monitoring
         my $is_mysql8_plus =
-          ( $myvar{'version'} !~ /mariadb/i && mysql_version_ge( 8, 0, 22 ) );
+          ( !is_mariadb() && mysql_version_ge( 8, 0, 22 ) );
         my $is_mariadb105_plus =
-          ( $myvar{'version'} =~ /mariadb/i && mysql_version_ge( 10, 5 ) );
+          ( is_mariadb() && mysql_version_ge( 10, 5 ) );
         my @repl_channels;
         if ( $is_mysql8_plus || $is_mariadb105_plus ) {
             @repl_channels = select_array("SHOW REPLICA STATUS");
@@ -2003,7 +2003,7 @@ sub check_replication_advanced {
             );
         }
     }
-    my $is_mariadb = ( $myvar{'version'} =~ /MariaDB/i );
+    my $is_mariadb = is_mariadb();
     if ( defined $myvar{'innodb_checksum_algorithm'} ) {
         my $algo = $myvar{'innodb_checksum_algorithm'};
         if ( $is_mariadb && mysql_version_ge( 10, 5 ) ) {
@@ -2370,10 +2370,7 @@ sub get_server_tls_status {
     }
 
     my $channel;
-    my $is_mariadb = (
-             ( $myvar{'version'} // '' ) =~ /MariaDB/i
-          or ( $myvar{'version_comment'} // '' ) =~ /MariaDB/i
-    );
+    my $is_mariadb = is_mariadb();
     if (   $cipher eq ''
         && !$is_mariadb
         && ( $myvar{'performance_schema'} // '' ) eq 'ON'
@@ -5644,10 +5641,10 @@ sub check_privileges {
       ( 'SELECT', 'PROCESS', 'EXECUTE', 'SHOW DATABASES', 'SHOW VIEW' );
 
     # Version-specific privileges
-    if ( mysql_version_ge( 8, 0 ) && $myvar{'version'} !~ /mariadb/i ) {
+    if ( !is_mariadb() && mysql_version_ge( 8, 0 ) ) {
         push( @required_privs, 'REPLICATION SLAVE', 'REPLICATION CLIENT' );
     }
-    elsif ( $myvar{'version'} =~ /mariadb/i && mysql_version_ge( 10, 5 ) ) {
+    elsif ( is_mariadb() && mysql_version_ge( 10, 5 ) ) {
         push( @required_privs,
             'BINLOG MONITOR',
             'REPLICATION MASTER ADMIN',
@@ -7447,7 +7444,7 @@ sub ssl_tls_recommendations {
     if ( !$myvar{'ssl_cert'} && !$myvar{'ssl_key'} ) {
         if (
                mysql_version_ge( 11, 4 )
-            && $myvar{'version'} =~ /MariaDB/i
+            && is_mariadb()
             && (
                 defined( $myvar{'have_ssl'} )
                 && ( $myvar{'have_ssl'} eq 'YES' || $myvar{'have_ssl'} eq 'ON' )
@@ -7682,8 +7679,9 @@ sub check_remote_user_ssl {
 sub check_auth_plugins {
     subheaderprint "Authentication Plugin Security";
 
+    my $is_mariadb = is_mariadb();
     my @mysqlstatlist;
-    if ( mysql_version_ge( 10, 4 ) && $myvar{'version'} =~ /MariaDB/i ) {
+    if ( $is_mariadb && mysql_version_ge( 10, 4 ) ) {
 
         # MariaDB 10.4+ uses mysql.global_priv
         @mysqlstatlist = select_array(
@@ -7697,13 +7695,9 @@ sub check_auth_plugins {
         );
     }
 
-    my $mysql_80_plus =
-      mysql_version_ge( 8, 0 ) && ( $myvar{'version'} !~ /MariaDB/i );
-    my $mysql_84_plus =
-      mysql_version_ge( 8, 4 ) && ( $myvar{'version'} !~ /MariaDB/i );
-    my $mysql_90_plus =
-      mysql_version_ge( 9, 0 ) && ( $myvar{'version'} !~ /MariaDB/i );
-    my $is_mariadb = ( $myvar{'version'} =~ /MariaDB/i );
+    my $mysql_80_plus = !$is_mariadb && mysql_version_ge( 8, 0 );
+    my $mysql_84_plus = !$is_mariadb && mysql_version_ge( 8, 4 );
+    my $mysql_90_plus = !$is_mariadb && mysql_version_ge( 9, 0 );
 
     my $insecure_count        = 0;
     my $sha256_insecure_count = 0;
@@ -8016,14 +8010,12 @@ q{SELECT CONCAT(QUOTE(user), '@', QUOTE(host)) FROM mysql.global_priv WHERE
         unless ($skip_dict_check) {
 
             # Let's check if we can query user list and plugins
+            my $is_mariadb = is_mariadb();
             my @users_db;
-            if (
-                mysql_version_ge(8)
-                || ( $myvar{'version'} =~ /mariadb/i
-                    && mysql_version_ge( 10, 4 ) )
-              )
+            if (   ( !$is_mariadb && mysql_version_ge(8) )
+                || ( $is_mariadb && mysql_version_ge( 10, 4 ) ) )
             {
-                if ( $myvar{'version'} =~ /mariadb/i ) {
+                if ($is_mariadb) {
                     @users_db = select_array(
 "SELECT user, host, JSON_VALUE(Priv, '\$.plugin'), JSON_VALUE(Priv, '\$.authentication_string') FROM mysql.global_priv WHERE user != ''"
                     );
@@ -8092,7 +8084,7 @@ q{SELECT CONCAT(QUOTE(user), '@', QUOTE(host)) FROM mysql.global_priv WHERE
                             $nbInterPass++;
                             last if $nbInterPass > $opt{'max-password-checks'};
                             if ( $nbInterPass % 100 == 0 ) {
-                                if ( $myvar{'version'} !~ /mariadb/i
+                                if ( !$is_mariadb
                                     && mysql_version_ge( 8, 0, 0 ) )
                                 {
                                     if (
@@ -8151,7 +8143,7 @@ q{SELECT CONCAT(QUOTE(user), '@', QUOTE(host)) FROM mysql.global_priv WHERE
                     $nbInterPass++;
                     last if $nbInterPass > $opt{'max-password-checks'};
                     if ( $nbInterPass % 100 == 0 ) {
-                        if ( $myvar{'version'} !~ /mariadb/i
+                        if ( !$is_mariadb
                             && mysql_version_ge( 8, 0, 0 ) )
                         {
                             if ( ( $myvar{'performance_schema'} // 'OFF' ) eq
@@ -9509,13 +9501,30 @@ sub calculations {
         exit 2;
     }
 
-    my $is_mariadb = is_mariadb();
-
     if ( defined $myvar{'version'} ) {
-        $real_vars{'version'} = $myvar{'version'}
-          unless defined $real_vars{'version'};
+        if ( !defined $real_vars{'version'} ) {
+            $real_vars{'version'} = $myvar{'version'};
+        }
+        elsif ( $myvar{'version'} =~ /-/ ) {
+            my $prefix = quotemeta("$myvar{'version'}-");
+            if ( $real_vars{'version'} ne $myvar{'version'}
+                && $real_vars{'version'} !~ /^$prefix/ )
+            {
+                $real_vars{'version'} = $myvar{'version'};
+            }
+        }
+        else {
+            my ($v_base)   = split( /-/, $myvar{'version'},     2 );
+            my ($raw_base) = split( /-/, $real_vars{'version'}, 2 );
+            if ( defined $v_base && defined $raw_base && $v_base ne $raw_base )
+            {
+                $real_vars{'version'} = $myvar{'version'};
+            }
+        }
         $myvar{'version'} =~ s/(.+)-.*?$/$1/;
     }
+
+    my $is_mariadb = is_mariadb();
 
    # [REQ-METRIC-01] Decomposed pure calculation of per-thread and server memory
     my $thread_res =
@@ -10294,7 +10303,7 @@ sub mysql_stats {
 
             # table_open_cache_instances recommendation (#480)
             if (    mysql_version_ge( 5, 6, 6 )
-                and $myvar{'version'} !~ /mariadb/i
+                and !is_mariadb()
                 and defined $myvar{'table_open_cache_instances'} )
             {
                 my $logical_cpus = logical_cpu_cores();
@@ -10315,7 +10324,7 @@ sub mysql_stats {
                     }
                 }
             }
-            elsif ( $myvar{'version'} =~ /mariadb/i
+            elsif ( is_mariadb()
                 and mysql_version_ge( 10, 2, 2 ) )
             {
                 if ( defined $myvar{'table_open_cache_instances'}
@@ -12794,11 +12803,7 @@ AND data_type='FULLTEXT';"
 sub mysql_80_modeling_checks {
     return unless mysql_version_ge( 8, 0 );
 
-    my $is_mariadb = (
-        ( defined $myvar{'version'} && $myvar{'version'} =~ /MariaDB/i )
-          or ( defined $myvar{'version_comment'}
-            && $myvar{'version_comment'} =~ /MariaDB/i )
-    );
+    my $is_mariadb = is_mariadb();
     my $header =
       $is_mariadb
       ? "MariaDB 10.x+ Specific Modeling"
@@ -14187,11 +14192,7 @@ sub mysql_innodb {
 
     # InnoDB Used Buffer Pool Size vs CHUNK size
     if (
-        (
-            ( defined $myvar{'version'} && $myvar{'version'} =~ /MariaDB/i )
-            or ( defined $myvar{'version_comment'}
-                && $myvar{'version_comment'} =~ /MariaDB/i )
-        )
+           is_mariadb()
         and mysql_version_ge( 10, 8 )
         and defined( $myvar{'innodb_buffer_pool_chunk_size'} )
         and $myvar{'innodb_buffer_pool_chunk_size'} == 0
@@ -14613,11 +14614,7 @@ sub mysql_innodb {
     }
 
  # Task 5: Modern Storage Alignment (doublewrite pages, fdatasync, flush method)
-    my $is_mysql = !(
-        ( defined $myvar{'version'} && $myvar{'version'} =~ /MariaDB/i )
-        or ( defined $myvar{'version_comment'}
-            && $myvar{'version_comment'} =~ /MariaDB/i )
-    );
+    my $is_mysql = !is_mariadb();
     if (   $is_mysql
         && mysql_version_ge( 8, 4 )
         && defined $myvar{'innodb_doublewrite_pages'}
@@ -14921,12 +14918,8 @@ sub check_removed_innodb_variables {
 
 # Audit deprecated system variables and obsolete synonyms (Phase 25)
 sub audit_deprecated_variables {
-    my $is_mariadb = (
-        ( defined $myvar{'version'} && $myvar{'version'} =~ /MariaDB/i )
-          or ( defined $myvar{'version_comment'}
-            && $myvar{'version_comment'} =~ /MariaDB/i )
-    );
-    my $is_mysql = !$is_mariadb;
+    my $is_mariadb = is_mariadb();
+    my $is_mysql   = !$is_mariadb;
 
     my @deprecations = ();
 
@@ -15076,12 +15069,8 @@ sub audit_deprecated_variables {
 sub check_migration_advisor {
     subheaderprint "Smart Migration LTS Advisor";
     audit_deprecated_variables();
-    my $is_mariadb = (
-        ( defined $myvar{'version'} && $myvar{'version'} =~ /MariaDB/i )
-          or ( defined $myvar{'version_comment'}
-            && $myvar{'version_comment'} =~ /MariaDB/i )
-    );
-    my $is_mysql = !$is_mariadb;
+    my $is_mariadb = is_mariadb();
+    my $is_mysql   = !$is_mariadb;
 
     my @risks = ();
 
@@ -15418,9 +15407,7 @@ sub check_query_anti_patterns {
 sub mariadb_query_cache_info {
     subheaderprint "Query Cache Information";
 
-    unless ( ( ( $myvar{'version'} // '' ) =~ /MariaDB/i )
-        or ( ( $myvar{'version_comment'} // '' ) =~ /MariaDB/i ) )
-    {
+    unless ( is_mariadb() ) {
         infoprint
           "Not a MariaDB server. Skipping Query Cache Info plugin check.";
         return;
