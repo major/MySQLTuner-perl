@@ -1,8 +1,8 @@
 # Tutorial: First MySQLTuner Audit Sandbox
 
-> **Learning Goal:** Spin up a disposable MariaDB container, run a full verbose
-> MySQLTuner audit, generate a standalone HTML dashboard report, and clean up
-> the sandbox cleanly.
+> **Learning Goal:** Start a disposable MariaDB container and run a verbose
+> MySQLTuner audit. Generate an HTML dashboard report, then remove the
+> sandbox.
 >
 > **Environment Warning:** Run this tutorial only in an isolated local Docker
 > sandbox. Never run tutorial commands against staging or production database
@@ -13,7 +13,7 @@
 Make sure your workstation has the following tools ready before starting:
 
 - Docker Engine 24+ (or compatible container runtime)
-- Perl 5.6+ (core modules only; no CPAN installs required)
+- Perl 5.6+ (core modules only, no CPAN installs required)
 - MySQL or MariaDB command-line client (`mysql` or `mariadb`)
 - Local repository checkout of `MySQLTuner-perl`
 - Local TCP port `13306` available
@@ -38,6 +38,8 @@ flowchart LR
     Report --> Container["4. Inspect Container Metrics"]
     Container --> Cleanup["5. Remove Sandbox"]
 ```
+
+![Sandbox workflow](../assets/diagrams/first-audit-sandbox.png)
 
 ## Step 1: Start an Isolated MariaDB Sandbox
 
@@ -112,9 +114,9 @@ General recommendations:
     Performance_schema should be activated.
 ```
 
-Notice two helpful things right away: MySQLTuner flags when uptime is under 24
-hours, and it summarizes a Weighted Health Score out of 100 across Performance,
-Security, and Resilience.
+Notice two helpful findings right away. MySQLTuner flags uptime under 24 hours
+and prints a Weighted Health Score across Performance, Security, and
+Resilience.
 
 ## Step 3: Generate a Standalone HTML Report
 

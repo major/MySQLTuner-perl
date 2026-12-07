@@ -807,3 +807,12 @@ MySQLTuner v2.9.4 introduces specialized audit subroutines targeting modern engi
   - Populates `$result{'Topology'}` (string) and `$result{'HA_Discovery'}` (structured hash reference with `topology`, `cluster_type`, `role`, `members`, and `details`).
   - Emits recommendations and topology status badges in console output and JSON telemetry.
 
+## MySQLTuner Engine & Diagnostic Updates (v2.9.5)
+
+MySQLTuner v2.9.5 refines SQL error visibility, multi-schema scalability, and cross-version portability:
+
+- **SQL Client Error Diagnostics (`select_array` / `select_one` / `report_client_error`)**: Captures local client `stderr` via `File::Temp`, exposes `$last_sql_rc` / `$last_sql_error`, and masks inline `-p` secrets before printing actionable diagnostics (#1047).
+- **Scoped Per-Schema `AUTO_INCREMENT` Audits**: Replaces global `information_schema` scans in `check_storage_engines` and `check_workload_traffic` with user-schema-scoped `BASE TABLE` queries (`LIMIT 10001`), marking incomplete or truncated results explicitly in `%result` (#1047).
+- **MariaDB `NO_AUTO_CREATE_USER` & Capacity Forecast Gating**: Gates `NO_AUTO_CREATE_USER` migration warnings on `!is_mariadb()`, and separates zero/missing database-size telemetry from insufficient uptime in `predictive_capacity_analysis` (#1047).
+- **Catalog Export & Perl 5.16 Compatibility**: Exports normalized `clean_label` entries in `--list-indicators` JSON (`#80`) and moves `no strict 'refs'` outside `map { ... }` blocks for CentOS 7 Perl 5.16.3 compatibility (#1055).
+

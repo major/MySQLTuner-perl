@@ -89,14 +89,21 @@ for my $file (sort @spec_files) {
         $report_issue->("Missing '## Verification' or '## Implementation Details' section");
     }
 
-    # 3. Check for unresolved local file links
-    while ($content =~ /\[[^\]]+\]\(file:\/\/\/MySQLTuner-perl\/([^\)]+)\)/g) {
-        my $link_path = $1;
-        # Strip trailing line numbers / anchors
-        $link_path =~ s/#.*$//;
-        my $full_link_path = "$script_dir/../$link_path";
-        if (!-e $full_link_path && !-d $full_link_path) {
-            $report_issue->("Broken local file link: '$link_path' does not exist!");
+    # 3. Reject workstation-specific file:// URIs outside code fences and inline code spans
+    my $in_code_block = 0;
+    for my $line ( split /\r?\n/, $content ) {
+        if ( $line =~ /^\s*```/ ) {
+            $in_code_block = !$in_code_block;
+            next;
+        }
+        next if $in_code_block;
+        my $scan_line = $line;
+        $scan_line =~ s/`([^`]*)`/index($1, '](') >= 0 ? '' : "`$1`"/ge;
+        while ( $scan_line =~ /\[[^\]]+\]\(([^)]+)\)/g ) {
+            my $link = $1;
+            if ( $link =~ /^file:/i ) {
+                $report_issue->("Forbidden file:// URI '$link' (use a Git-native relative path)");
+            }
         }
     }
 
@@ -134,11 +141,15 @@ if (-f $qa_file) {
     $matrix_md .= "| Specification Document | Path | Target Test File / Suite |\n";
     $matrix_md .= "| :--- | :--- | :--- |\n";
     for my $entry (@matrix_entries) {
-        my $test_link = $entry->{test_file} eq 'N/A' ? 'N/A' : "[$entry->{test_file}](file:///$entry->{test_file})";
-        $matrix_md .= sprintf("| **%s** | [%s](file:///%s) | %s |\n",
+        my $test_link = ( $entry->{test_file} eq 'N/A' || $entry->{test_file} eq 'none' )
+          ? $entry->{test_file}
+          : "[$entry->{test_file}](../$entry->{test_file})";
+        my $rel_spec  = $entry->{spec_path};
+        $rel_spec =~ s{^documentation/}{};
+        $matrix_md .= sprintf("| **%s** | [%s](%s) | %s |\n",
             $entry->{spec_name},
             basename($entry->{spec_path}),
-            $entry->{spec_path},
+            $rel_spec,
             $test_link
         );
     }

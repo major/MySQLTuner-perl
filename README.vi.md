@@ -15,7 +15,7 @@
 
 **MySQLTuner** là một script viết bằng Perl cho phép bạn xem xét nhanh một bản cài đặt MySQL và điều chỉnh để tăng hiệu năng cũng như độ ổn định. Các biến cấu hình hiện tại và dữ liệu trạng thái được thu thập và trình bày ngắn gọn, kèm theo các gợi ý hiệu năng cơ bản.
 
-**MySQLTuner** hỗ trợ ~900+ chỉ báo, KPI và khuyến nghị (bao gồm Điểm sức khỏe có trọng số, Lập kế hoạch dung lượng dự báo và Kiểm tra SSL/TLS) cho MySQL/MariaDB/Percona Server trong phiên bản mới nhất này.
+**MySQLTuner** hỗ trợ ~1.100+ chỉ báo, KPI và khuyến nghị (bao gồm Điểm sức khỏe có trọng số, Lập kế hoạch dung lượng dự báo và Kiểm tra SSL/TLS) cho MySQL/MariaDB/Percona Server trong phiên bản mới nhất này.
 
 **MySQLTuner** được bảo trì tích cực và hỗ trợ nhiều cấu hình như [Galera Cluster](https://galeracluster.com/), [TokuDB](https://www.percona.com/software/mysql-database/percona-tokudb), [Performance schema](https://github.com/mysql/mysql-sys), số liệu hệ điều hành Linux, [InnoDB](https://dev.mysql.com/doc/refman/5.7/en/innodb-storage-engine.html), [MyISAM](https://dev.mysql.com/doc/refman/5.7/en/myisam-storage-engine.html), [Aria](https://mariadb.com/docs/server/server-usage/storage-engines/aria/aria-storage-engine), ...
 
@@ -185,13 +185,13 @@ Những thành phần không còn được MySQL hoặc MariaDB bảo trì
 **MySQL 8.0+**:
 
 ```sql
-GRANT SELECT, PROCESS, SHOW DATABASES, EXECUTE, REPLICATION REPLICA, REPLICATION CLIENT, SHOW VIEW ON *.* TO 'mysqltuner'@'localhost';
+GRANT SELECT, PROCESS, SHOW DATABASES, EXECUTE, REPLICATION SLAVE, REPLICATION CLIENT, SHOW VIEW ON *.* TO 'mysqltuner'@'localhost';
 ```
 
 **MariaDB 10.5+**:
 
 ```sql
-GRANT SELECT, PROCESS, SHOW DATABASES, EXECUTE, BINLOG MONITOR, SHOW VIEW, REPLICATION SOURCE ADMIN, REPLICA MONITOR ON *.* TO 'mysqltuner'@'localhost';
+GRANT SELECT, PROCESS, SHOW DATABASES, EXECUTE, BINLOG MONITOR, SHOW VIEW, REPLICATION MASTER ADMIN, REPLICA MONITOR ON *.* TO 'mysqltuner'@'localhost';
 ```
 
 **Các phiên bản cũ**:
@@ -765,7 +765,7 @@ Hiện tại **không có kho APT/YUM/DNF chính thức nào** theo kịp bản 
 MySQLTuner và Vagrant (Legacy)
 --
 
-> **Lưu ý:** Môi trường kiểm thử dựa trên Vagrant được xem là legacy. Để kiểm thử hiện đại, hãy sử dụng bộ kiểm thử dựa trên Docker qua `make test-it` hoặc `build/test_envs.sh`.
+> **Lưu ý:** Môi trường kiểm thử dựa trên Vagrant được xem là legacy. Để kiểm thử hiện đại, hãy sử dụng bộ kiểm thử dựa trên Docker qua `make test` hoặc `build/test_envs.sh`.
 
 **Vagrant File** được lưu trong thư mục con Vagrant.
 
@@ -774,14 +774,14 @@ MySQLTuner và Vagrant (Legacy)
 MySQLTuner bao gồm hạ tầng kiểm thử dựa trên Docker để xác thực đa phiên bản:
 
 ```bash
-# Tạo và khởi chạy toàn bộ container kiểm thử
-sh build/createTestEnvs.sh
+# Chạy các container cơ sở cụ thể (ví dụ: mysql84, mariadb114)
+make test CONFIGS="mysql84 mariadb114"
 
-# Nạp các hàm trợ giúp môi trường
-source build/bashrc
+# Chạy tất cả các hệ quản trị cơ sở dữ liệu được hỗ trợ
+make test-all
 
-# Kết nối tới một cơ sở dữ liệu cụ thể
-mysql_percona80 sakila
+# Chạy trên một container đang chạy cụ thể
+make test-container CONTAINER=my_db
 ```
 
 **Các mục tiêu kiểm thử được hỗ trợ** (tham khảo [hỗ trợ MariaDB](mariadb_support.md) và [hỗ trợ MySQL](mysql_support.md) để xem ma trận tương thích hiện tại):

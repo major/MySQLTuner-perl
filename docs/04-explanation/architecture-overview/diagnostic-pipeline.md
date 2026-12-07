@@ -25,6 +25,8 @@ flowchart TD
     Recs --> Output["dump_result (--reportfile, --json, --yaml, --agent-json)"]
 ```
 
+![Audit pipeline](../../assets/diagrams/diagnostic-pipeline.png)
+
 ## CLI Initialization and Early Exits
 
 `mysqltuner.pl` drives argument parsing from a declarative `%CLI_METADATA`

@@ -32,11 +32,11 @@ Make `mysqltuner.pl` the most stable, portable, and reliable performance tuning 
 
 This project follows a standardized governance structure:
 
-- **Tier 00**: [00_constitution.md](file:///.agent/rules/00_constitution.md) (Absolute Truth)
-- **Tier 01**: [01_objective.md](file:///.agent/rules/01_objective.md) (Identity & Mission)
-- **Tier 02**: [02_architecture.md](file:///.agent/rules/02_architecture.md) (Environment)
-- **Tier 03**: [03_execution_rules.md](file:///.agent/rules/03_execution_rules.md) (Constraints)
-- **Tier 04**: [04_best_practices.md](file:///.agent/rules/04_best_practices.md) (Implementation)
+- **Tier 00**: [00_constitution.md](./00_constitution.md) (Absolute Truth)
+- **Tier 01**: [01_objective.md](./01_objective.md) (Identity & Mission)
+- **Tier 02**: [02_architecture.md](./02_architecture.md) (Environment)
+- **Tier 03**: [03_execution_rules.md](./03_execution_rules.md) (Constraints)
+- **Tier 04**: [04_best_practices.md](./04_best_practices.md) (Implementation)
 - **Tier 05**: Native Memory Protocol (History)
 - **Dynamic**: Native Gemini Knowledge Items (KIs) managed via Antigravity Memory Protocol.
 

@@ -14,9 +14,8 @@ air-gapped, or ephemeral Linux, BSD, Solaris, AIX, macOS, and Windows hosts. On
 those systems, installing compilers, CPAN toolchains, or third-party runtime
 packages is prohibited or impractical.
 
-MySQLTuner's core mission requires a tool that can be copied as a single
-artifact onto any target host and audited directly by security teams before
-execution.
+MySQLTuner's core mission requires a single portable artifact. Operators copy
+the script onto any host, and security teams audit it before execution.
 
 ## Options Considered and Trade-Offs
 

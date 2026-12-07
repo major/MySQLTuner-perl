@@ -54,6 +54,8 @@ graph TD
     Ledger --> TargetDB
 ```
 
+![AI agent layers](../../assets/diagrams/ai-agent-architecture.png)
+
 ## Domain Intelligence Layer (`.agent/skills/`)
 
 Nine specialized skill capsules in `.agent/skills/` provide mathematical

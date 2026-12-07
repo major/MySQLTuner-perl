@@ -28,6 +28,8 @@ flowchart LR
     Res --> R3["res_meta (10)"]
 ```
 
+![Health Score model](../../assets/diagrams/health-score-model.png)
+
 ### Design Mechanics and Neutral Fallbacks
 
 - **Performance (`40` points)**: Four orthogonal indicators (`perf_bp`,

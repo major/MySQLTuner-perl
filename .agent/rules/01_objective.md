@@ -37,5 +37,5 @@ $$DYNAMIC\_CONTEXT$$
 
 ## ✅ Verification
 
-* Review [ROADMAP.md](file:///ROADMAP.md) for current status.
+* Review [ROADMAP.md](../../ROADMAP.md) for current status.
 * Periodic roadmap reviews during `/release-preflight`.

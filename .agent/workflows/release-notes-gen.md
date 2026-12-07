@@ -10,14 +10,14 @@ category: tool
 // turbo
 
 ```bash
-python3 build/release_gen.py
+perl build/release_gen.pl
 ```
 
-1. For bulk historical generation (e.g. since 2.8.0):
+2. Verify synchronization without writing changes:
 // turbo
 
 ```bash
-python3 build/release_gen.py --since 2.8.0
+perl build/release_gen.pl --check
 ```
 
 1. Review the generated files in the `releases/` directory.

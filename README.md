@@ -15,7 +15,7 @@
 
 **MySQLTuner** is a script written in Perl that allows you to review a MySQL installation quickly and make adjustments to increase performance and stability. The current configuration variables and status data is retrieved and presented in a brief format along with some basic performance suggestions.
 
-**MySQLTuner** supports ~900+ indicators, KPIs, and recommendations (including Weighted Health Score, Predictive Capacity Planning, and SSL/TLS Audit) for MySQL/MariaDB/Percona Server in this latest version.
+**MySQLTuner** supports ~1,100+ indicators, KPIs, and recommendations (including Weighted Health Score, Predictive Capacity Planning, and SSL/TLS Audit) for MySQL/MariaDB/Percona Server in this latest version.
 
 **MySQLTuner** is actively maintained supporting many configurations such as [Galera Cluster](https://galeracluster.com/), [TokuDB](https://www.percona.com/software/mysql-database/percona-tokudb), [Performance schema](https://github.com/mysql/mysql-sys), Linux OS metrics, [InnoDB](https://dev.mysql.com/doc/refman/5.7/en/innodb-storage-engine.html), [MyISAM](https://dev.mysql.com/doc/refman/5.7/en/myisam-storage-engine.html), [Aria](https://mariadb.com/docs/server/server-usage/storage-engines/aria/aria-storage-engine), ...
 
@@ -185,13 +185,13 @@ To run MySQLTuner with all features, the following privileges are required:
 **MySQL 8.0+**:
 
 ```sql
-GRANT SELECT, PROCESS, SHOW DATABASES, EXECUTE, REPLICATION REPLICA, REPLICATION CLIENT, SHOW VIEW ON *.* TO 'mysqltuner'@'localhost';
+GRANT SELECT, PROCESS, SHOW DATABASES, EXECUTE, REPLICATION SLAVE, REPLICATION CLIENT, SHOW VIEW ON *.* TO 'mysqltuner'@'localhost';
 ```
 
 **MariaDB 10.5+**:
 
 ```sql
-GRANT SELECT, PROCESS, SHOW DATABASES, EXECUTE, BINLOG MONITOR, SHOW VIEW, REPLICATION SOURCE ADMIN, REPLICA MONITOR ON *.* TO 'mysqltuner'@'localhost';
+GRANT SELECT, PROCESS, SHOW DATABASES, EXECUTE, BINLOG MONITOR, SHOW VIEW, REPLICATION MASTER ADMIN, REPLICA MONITOR ON *.* TO 'mysqltuner'@'localhost';
 ```
 
 **Legacy versions**:
@@ -765,7 +765,7 @@ To install or upgrade to the latest version, follow the official instructions in
 MySQLTuner and Vagrant (Legacy)
 --
 
-> **Note:** The Vagrant-based test environment is considered legacy. For modern testing, use the Docker-based test suite via `make test-it` or `build/test_envs.sh`.
+> **Note:** The Vagrant-based test environment is considered legacy. For modern testing, use the Docker-based test suite via `make test` or `build/test_envs.sh`.
 
 **Vagrant File** is stored in the Vagrant subdirectory.
 
@@ -774,14 +774,14 @@ MySQLTuner and Vagrant (Legacy)
 MySQLTuner includes a Docker-based test infrastructure for multi-version validation:
 
 ```bash
-# Create and start all test containers
-sh build/createTestEnvs.sh
+# Run targeted baseline containers (e.g., mysql84, mariadb114)
+make test CONFIGS="mysql84 mariadb114"
 
-# Source environment helpers
-source build/bashrc
+# Run all supported database engines
+make test-all
 
-# Connect to a specific database
-mysql_percona80 sakila
+# Run against a specific running container
+make test-container CONTAINER=my_db
 ```
 
 **Supported test targets** (refer to [MariaDB support](mariadb_support.md) and [MySQL support](mysql_support.md) for the current compatibility matrix):

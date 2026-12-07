@@ -65,7 +65,7 @@ graph TD
 
 ## 🔌 Part 1: Model Context Protocol (MCP) Server Interface
 
-The MySQLTuner MCP server ([build/mcp_server.py](file:///build/mcp_server.py)) implements the open [Model Context Protocol](https://modelcontextprotocol.io/) specification over standard input/output (`stdio`) transport using JSON-RPC 2.0.
+The MySQLTuner MCP server ([build/mcp_server.py](../build/mcp_server.py)) implements the open [Model Context Protocol](https://modelcontextprotocol.io/) specification over standard input/output (`stdio`) and HTTP Server-Sent Events (`--sse`) transports using JSON-RPC 2.0. In `--sse` mode, set `MCP_AUTH_TOKEN` for `Authorization: Bearer <token>` authentication; when unset, `READ_ONLY` is forced to `true` automatically.
 
 ### 🛠️ Exposed MCP Tools (Actions)
 
@@ -166,41 +166,41 @@ Skills represent structured domain knowledge capsules located in `.agent/skills/
 └── windows-powershell-metrics/ # Windows telemetry via PowerShell CIM with WMIC fallback
 ```
 
-#### 1. `analyze_buffer_pool` ([`SKILL.md`](file:///.agent/skills/analyze-buffer-pool/SKILL.md))
+#### 1. `analyze_buffer_pool` ([`SKILL.md`](../.agent/skills/analyze-buffer-pool/SKILL.md))
 * **Objective**: Analyzes memory pressure, caching efficiency, and dirty page write stalls in InnoDB.
 * **Formulas**:
   - Buffer Pool Hit Ratio: $\frac{\text{read\_requests} - \text{reads}}{\text{read\_requests}} \times 100$ ($\ge 99\%$ is optimal).
   - Dirty Page Ratio: $\frac{\text{pages\_dirty}}{\text{pages\_total}} \times 100$ ($> 75\%$ indicates flushing stalls).
 * **Recommendations**: Proposes dynamic `SET GLOBAL innodb_buffer_pool_size` adjustments and multi-instance splitting (`innodb_buffer_pool_instances >= 8` for pools $> 1\text{GB}$).
 
-#### 2. `cli-execution-mastery` ([`SKILL.md`](file:///.agent/skills/cli-execution-mastery/SKILL.md))
+#### 2. `cli-execution-mastery` ([`SKILL.md`](../.agent/skills/cli-execution-mastery/SKILL.md))
 * **Objective**: Selects optimal CLI parameters for database connections across TCP/IP, Unix sockets, SSH tunnels, and container boundaries.
 * **Guardrails**: Automatic password masking and validation of credential flags.
 
-#### 3. `db-version-rift` ([`SKILL.md`](file:///.agent/skills/db-version-rift/SKILL.md))
+#### 3. `db-version-rift` ([`SKILL.md`](../.agent/skills/db-version-rift/SKILL.md))
 * **Objective**: Bridges behavioral and variable differences between MySQL (5.5, 5.6, 5.7, 8.0, 8.4 LTS, 9.x) and MariaDB (10.3 to 11.8 LTS).
 * **Usage**: Prevents referencing deprecated or engine-specific variables (e.g. `query_cache_size` removed in MySQL 8.0, alive in MariaDB).
 
-#### 4. `detect-fragmented-tables` ([`SKILL.md`](file:///.agent/skills/detect-fragmented-tables/SKILL.md))
+#### 4. `detect-fragmented-tables` ([`SKILL.md`](../.agent/skills/detect-fragmented-tables/SKILL.md))
 * **Objective**: Identifies tables with high data/index fragmentation and calculates reclaimable disk capacity.
 * **Formulas**: Reclaimable Space = `Data_free`, Fragmentation Ratio = $\frac{\text{Data\_free}}{\text{Data\_length} + \text{Index\_length}} \times 100$.
 * **Safety**: Evaluates storage engine locking implications (`InnoDB` online vs `MyISAM` table locks) before generating `OPTIMIZE TABLE` or `ALTER TABLE ... ENGINE=InnoDB` commands.
 
-#### 5. `diagnose-replication-lag` ([`SKILL.md`](file:///.agent/skills/diagnose-replication-lag/SKILL.md))
+#### 5. `diagnose-replication-lag` ([`SKILL.md`](../.agent/skills/diagnose-replication-lag/SKILL.md))
 * **Objective**: Diagnoses replication delay, IO/SQL thread errors, GTID consistency, and multi-threaded parallel replication worker saturation.
 * **Metrics Analyzed**: `Seconds_Behind_Master`, `Slave_IO_Running`, `Slave_SQL_Running`, `Replica_parallel_workers`.
 
-#### 6. `legacy-perl-patterns` ([`SKILL.md`](file:///.agent/skills/legacy-perl-patterns/SKILL.md))
+#### 6. `legacy-perl-patterns` ([`SKILL.md`](../.agent/skills/legacy-perl-patterns/SKILL.md))
 * **Objective**: Ensures all Perl modifications preserve strict compatibility with legacy Perl versions (Perl 5.6+) without third-party CPAN dependencies.
 
-#### 7. `testing-orchestration` ([`SKILL.md`](file:///.agent/skills/testing-orchestration/SKILL.md))
+#### 7. `testing-orchestration` ([`SKILL.md`](../.agent/skills/testing-orchestration/SKILL.md))
 * **Objective**: Enforces tripartite test validation (`--verbose`, `--container`, `--dumpdir`), lab validation, and subtest decomposition.
 
-#### 8. `isolated-test-guard` ([`SKILL.md`](file:///.agent/skills/isolated-test-guard/SKILL.md))
+#### 8. `isolated-test-guard` ([`SKILL.md`](../.agent/skills/isolated-test-guard/SKILL.md))
 * **Objective**: Guidelines and defensive patterns for isolated, hermetic, and chroot/sbuild unit test execution without host dependencies or source tree mutations.
 * **Safety**: Enforces sandbox isolation, temporary directory isolation, and mock transport guards.
 
-#### 9. `windows-powershell-metrics` ([`SKILL.md`](file:///.agent/skills/windows-powershell-metrics/SKILL.md))
+#### 9. `windows-powershell-metrics` ([`SKILL.md`](../.agent/skills/windows-powershell-metrics/SKILL.md))
 * **Objective**: Modernized extraction of Windows system metrics via PowerShell `Get-CimInstance` with graceful WMIC fallback and error suppression.
 * **Safety**: Prevents terminal hanging, suppresses stderr noise, and guarantees valid numeric conversions.
 

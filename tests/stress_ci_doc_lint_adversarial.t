@@ -336,7 +336,7 @@ subtest 'Subtest 9: Adversarial Failure Injection — Multilingual README Desync
 
     # Case 9.1: Tamper with a SQL GRANT block in isolated French translation
     my $tampered_content = $content;
-    $tampered_content =~ s/REPLICATION REPLICA/REPLICATION_BROKEN_ADVERSARIAL/;
+    ok($tampered_content =~ s/REPLICATION SLAVE/REPLICATION_BROKEN_ADVERSARIAL/, "Successfully tampered with SQL GRANT block #1 in isolated README.fr.md");
 
     open my $wfh, '>:encoding(UTF-8)', $fr_file or die $!;
     print $wfh $tampered_content;

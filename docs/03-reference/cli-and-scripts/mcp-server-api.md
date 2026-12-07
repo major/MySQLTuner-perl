@@ -48,8 +48,8 @@ output contract for AI integrations.
 
 ### SQL Sanitizer Rules (`sanitize_sql_statement`)
 
-- Strips `--`, `#`, and `/* ... */` comments; rejects unclosed `/*` comments and
-  multiple statements (`;`).
+- Strips `--`, `#`, and `/* ... */` comments. Rejects unclosed `/*` comments
+  and multiple statements (`;`).
 - Rejects destructive keywords: `DROP`, `DELETE`, `TRUNCATE`, `INSERT`,
   `UPDATE`, `GRANT`, `REVOKE`, `CREATE`, `REPLACE`, `EXECUTE`, `CALL`.
 - Also rejects `LOAD_FILE`, `LOAD DATA`, `INTO OUTFILE`, `INTO DUMPFILE`,

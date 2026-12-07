@@ -6,7 +6,7 @@
 MySQLTuner is a single-file Perl diagnostic and performance tuning advisor for
 MySQL, MariaDB, and Percona Server.
 
-It runs with zero non-core CPAN dependencies, evaluates over 900 indicators,
+It runs with zero non-core CPAN dependencies, evaluates over 1,100 indicators,
 and computes a Weighted Health Score (0-100) across Performance, Security, and
 Resilience. It also integrates with AI workflows through `--agent-json`, a
 Model Context Protocol (MCP) server, and curated domain skills.

@@ -69,8 +69,8 @@ Adopt **Option A**:
   (`build/check_doc_links.pl`, `build/audit_specifications.pl`) continue
   passing.
 - **SFTP Credential Dependency**: Publishing requires `IONOS_FTP_SERVER`,
-  `IONOS_FTP_USERNAME`, `IONOS_FTP_PASSWORD`, and `IONOS_REMOTE_PATH` secrets;
-  workflows fall back to `docs-site` branch builds when secrets are absent.
+  `IONOS_FTP_USERNAME`, `IONOS_FTP_PASSWORD`, and `IONOS_REMOTE_PATH` secrets.
+  Workflows fall back to `docs-site` branch builds when secrets are absent.
 
 ## Related Documentation
 

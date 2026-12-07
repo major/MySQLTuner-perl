@@ -1,7 +1,7 @@
 For project-specific context, please refer to:
-- [RULES.md](file:///RULES.md): Core constitution, execution rules, and best practices.
-- [MEMORY_DB.md](file:///MEMORY_DB.md): Project evolution, version history, and systemic findings.
-- [TESTS.md](file:///TESTS.md): Comprehensive guide on unit and laboratory testing.
+- [RULES.md](RULES.md): Core constitution, execution rules, and best practices.
+- [MEMORY_DB.md](MEMORY_DB.md): Project evolution, version history, and systemic findings.
+- [TESTS.md](TESTS.md): Comprehensive guide on unit and laboratory testing.
 
 ---
 

@@ -108,7 +108,7 @@ None
 ### 🟡 Medium Issues
 
 #### PI-019: SQL Execution Failure in Performance Schema Deadlock Analytics
-- **Source**: `mysqltuner.pl` line 12394, executed in laboratory tests e.g. [examples/20260709_021903_mysql84/Standard/execution.log](file:///examples/20260709_021903_mysql84/Standard/execution.log#L1877)
+- **Source**: `mysqltuner.pl` line 12394, executed in laboratory tests e.g. [examples/20260709_021903_mysql84/Standard/execution.log](examples/20260709_021903_mysql84/Standard/execution.log#L1877)
 - **Impact**: Fails with SQL error and exit code 256/1: `Failed to execute: SELECT SUM(COUNT_STAR) FROM performance_schema.events_errors_summary_global_by_error WHERE ERROR_NUMBER = 1213`
 - **Root Cause**: The table `performance_schema.events_errors_summary_global_by_error` does not have a `COUNT_STAR` column. The correct column name for error summary tables is `SUM_ERROR_RAISED` or `SUM_ERROR_HANDLED`.
 - **Severity**: 🟡 MEDIUM — SQL query failure in diagnostics path
@@ -157,27 +157,27 @@ None
 ### 🔴 Critical Issues
 
 #### PI-001: MySQL 8.0 EOL Status Incorrect
-- **Source**: [mysql_support.md](file:///mysql_support.md)
+- **Source**: [mysql_support.md](mysql_support.md)
 - **Impact**: MySQL 8.0 reached EOL on 2026-04-30 but was listed as "Supported"
 - **Status**: [x] **FIXED** — Updated to "Outdated"
 
 #### PI-002: SECURITY.md Stale Version Reference
-- **Source**: [SECURITY.md](file:///SECURITY.md) line 11
+- **Source**: [SECURITY.md](SECURITY.md) line 11
 - **Impact**: Referenced v2.8.38 instead of current v2.8.44
 - **Status**: [x] **FIXED** — Updated to v2.8.44
 
 #### PI-003: README.md Test Badge Wrong Repository
-- **Source**: [README.md](file:///README.md) line 7
+- **Source**: [README.md](README.md) line 7
 - **Impact**: Test Status badge linked to `anuraghazra/github-readme-stats` instead of `jmrenouard/MySQLTuner-perl`
 - **Status**: [x] **FIXED** — Updated to correct repository
 
 #### PI-004: README.md GitHub Stats Wrong User
-- **Source**: [README.md](file:///README.md) line 43
+- **Source**: [README.md](README.md) line 43
 - **Impact**: GitHub stats image showed `anuraghazra` instead of `jmrenouard`
 - **Status**: [x] **FIXED** — Updated to correct user
 
 #### PI-005: README.md Indicator Count Outdated
-- **Source**: [README.md](file:///README.md) line 14
+- **Source**: [README.md](README.md) line 14
 - **Impact**: Claimed ~300 indicators but actual count is ~400+
 - **Status**: [x] **FIXED** — Updated to ~900+
 
@@ -202,13 +202,13 @@ None
 - **Status**: [x] **FIXED** — Implemented version parsing caching via `_parse_version()`.
 
 #### PI-009: MariaDB 10.6 Approaching EOL
-- **Source**: [mariadb_support.md](file:///mariadb_support.md)
+- **Source**: [mariadb_support.md](mariadb_support.md)
 - **Impact**: MariaDB 10.6 LTS EOL is 2026-07-06
 - **Severity**: 🟠 HIGH
 - **Status**: [x] **FIXED** — MariaDB 10.6 has reached EOL (2026-07-06) and status has been updated to Outdated in mariadb_support.md.
 
 #### PI-010: ROADMAP Phase 5 Status Incorrect
-- **Source**: [ROADMAP.md](file:///ROADMAP.md) line 108
+- **Source**: [ROADMAP.md](ROADMAP.md) line 108
 - **Impact**: I/O Pressure & Flushing Advisor marked `[ ]` — basic SSD check exists, full advisory missing
 - **Status**: [x] **FIXED** — ROADMAP already corrected to `[ ]`
 

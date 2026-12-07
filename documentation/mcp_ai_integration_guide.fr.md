@@ -65,7 +65,7 @@ graph TD
 
 ## 🔌 Partie 1 : Serveur Model Context Protocol (MCP)
 
-Le serveur MCP ([build/mcp_server.py](file:///build/mcp_server.py)) implémente le standard ouvert [Model Context Protocol](https://modelcontextprotocol.io/) sur le transport standard (`stdio`) via le protocole JSON-RPC 2.0.
+Le serveur MCP ([build/mcp_server.py](../build/mcp_server.py)) implémente le standard ouvert [Model Context Protocol](https://modelcontextprotocol.io/) sur les transports `stdio` et HTTP Server-Sent Events (`--sse`) via le protocole JSON-RPC 2.0. En mode `--sse`, définissez `MCP_AUTH_TOKEN` pour l'authentification `Authorization: Bearer <token>` ; s'il est absent, `READ_ONLY` est automatiquement forcé à `true`.
 
 ### 🛠️ Outils MCP Exposés (Actions)
 
@@ -118,15 +118,15 @@ Les compétences (Skills) sont des modules de connaissances procédurales situé
 
 | Nom de la Compétence | Fichier | Domaine Opérationnel |
 | :--- | :--- | :--- |
-| **`analyze_buffer_pool`** | [`.agent/skills/analyze-buffer-pool/SKILL.md`](file:///.agent/skills/analyze-buffer-pool/SKILL.md) | Dimensionnement approfondi du Buffer Pool InnoDB, taux de succès de lecture, saturation des écritures sales (*dirty pages*) et parallélisme multi-instances. |
-| **`cli-execution-mastery`** | [`.agent/skills/cli-execution-mastery/SKILL.md`](file:///.agent/skills/cli-execution-mastery/SKILL.md) | Maîtrise des options CLI, connexions TCP/socket, tunnels SSH et masquage strict des identifiants. |
-| **`db-version-rift`** | [`.agent/skills/db-version-rift/SKILL.md`](file:///.agent/skills/db-version-rift/SKILL.md) | Gestion des écarts de comportement et variables dépréciées entre MySQL (5.5 à 8.4 LTS) et MariaDB (10.3 à 11.8 LTS). |
-| **`detect-fragmented-tables`** | [`.agent/skills/detect-fragmented-tables/SKILL.md`](file:///.agent/skills/detect-fragmented-tables/SKILL.md) | Détection de fragmentation des tables et index, calcul de l'espace disque récupérable et commandes de défragmentation en ligne. |
-| **`diagnose-replication-lag`** | [`.agent/skills/diagnose-replication-lag/SKILL.md`](file:///.agent/skills/diagnose-replication-lag/SKILL.md) | Diagnostic du retard de réplication, synchronisation GTID et saturation des threads parallèles. |
-| **`legacy-perl-patterns`** | [`.agent/skills/legacy-perl-patterns/SKILL.md`](file:///.agent/skills/legacy-perl-patterns/SKILL.md) | Règles de compatibilité ascendante avec les anciennes versions de Perl (5.8+) sans dépendances externes. |
-| **`testing-orchestration`** | [`.agent/skills/testing-orchestration/SKILL.md`](file:///.agent/skills/testing-orchestration/SKILL.md) | Validation tripartite (`--verbose`, `--container`, `--dumpdir`), tests en laboratoire et décomposition des sous-tests. |
-| **`isolated-test-guard`** | [`.agent/skills/isolated-test-guard/SKILL.md`](file:///.agent/skills/isolated-test-guard/SKILL.md) | Directives d'isolation hermétique des tests unitaires en environnement chroot/sbuild sans mutation de l'arbre source. |
-| **`windows-powershell-metrics`** | [`.agent/skills/windows-powershell-metrics/SKILL.md`](file:///.agent/skills/windows-powershell-metrics/SKILL.md) | Modernisation de la télémétrie Windows via PowerShell Get-CimInstance avec repli gracieux WMIC et suppression d'erreurs. |
+| **`analyze_buffer_pool`** | [`.agent/skills/analyze-buffer-pool/SKILL.md`](../.agent/skills/analyze-buffer-pool/SKILL.md) | Dimensionnement approfondi du Buffer Pool InnoDB, taux de succès de lecture, saturation des écritures sales (*dirty pages*) et parallélisme multi-instances. |
+| **`cli-execution-mastery`** | [`.agent/skills/cli-execution-mastery/SKILL.md`](../.agent/skills/cli-execution-mastery/SKILL.md) | Maîtrise des options CLI, connexions TCP/socket, tunnels SSH et masquage strict des identifiants. |
+| **`db-version-rift`** | [`.agent/skills/db-version-rift/SKILL.md`](../.agent/skills/db-version-rift/SKILL.md) | Gestion des écarts de comportement et variables dépréciées entre MySQL (5.5 à 8.4 LTS) et MariaDB (10.3 à 11.8 LTS). |
+| **`detect-fragmented-tables`** | [`.agent/skills/detect-fragmented-tables/SKILL.md`](../.agent/skills/detect-fragmented-tables/SKILL.md) | Détection de fragmentation des tables et index, calcul de l'espace disque récupérable et commandes de défragmentation en ligne. |
+| **`diagnose-replication-lag`** | [`.agent/skills/diagnose-replication-lag/SKILL.md`](../.agent/skills/diagnose-replication-lag/SKILL.md) | Diagnostic du retard de réplication, synchronisation GTID et saturation des threads parallèles. |
+| **`legacy-perl-patterns`** | [`.agent/skills/legacy-perl-patterns/SKILL.md`](../.agent/skills/legacy-perl-patterns/SKILL.md) | Règles de compatibilité ascendante avec les anciennes versions de Perl (5.8+) sans dépendances externes. |
+| **`testing-orchestration`** | [`.agent/skills/testing-orchestration/SKILL.md`](../.agent/skills/testing-orchestration/SKILL.md) | Validation tripartite (`--verbose`, `--container`, `--dumpdir`), tests en laboratoire et décomposition des sous-tests. |
+| **`isolated-test-guard`** | [`.agent/skills/isolated-test-guard/SKILL.md`](../.agent/skills/isolated-test-guard/SKILL.md) | Directives d'isolation hermétique des tests unitaires en environnement chroot/sbuild sans mutation de l'arbre source. |
+| **`windows-powershell-metrics`** | [`.agent/skills/windows-powershell-metrics/SKILL.md`](../.agent/skills/windows-powershell-metrics/SKILL.md) | Modernisation de la télémétrie Windows via PowerShell Get-CimInstance avec repli gracieux WMIC et suppression d'erreurs. |
 
 ---
 

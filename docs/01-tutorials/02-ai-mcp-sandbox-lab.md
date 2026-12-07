@@ -1,8 +1,8 @@
 # Tutorial: AI Agent & MCP Sandbox Lab
 
-> **Learning Goal:** Produce machine-readable `--agent-json` remediation plans,
-> export the offline indicator catalog, and interact with the MySQLTuner Model
-> Context Protocol (MCP) server in an isolated local Docker sandbox.
+> **Learning Goal:** Produce `--agent-json` remediation plans and export the
+> offline indicator catalog. Interact with the MySQLTuner MCP server inside an
+> isolated local Docker sandbox.
 >
 > **Environment Warning:** Keep `READ_ONLY=true` during learning sessions and
 > run all commands only against a disposable local Docker container. Never
@@ -13,7 +13,7 @@
 Ensure your local environment includes:
 
 - Docker Engine 24+
-- Python 3.8+ (standard library only; zero external pip packages required for
+- Python 3.8+ (standard library only, zero external pip packages required for
   `build/mcp_server.py`)
 - Perl 5.6+ with `JSON::PP` (included in Perl core since 5.14)
 - Local repository checkout of `MySQLTuner-perl`
@@ -40,6 +40,8 @@ flowchart LR
     Img --> RPC["5. Query mcp_server.py stdio"]
     RPC --> Clean["6. Clean Up Sandbox"]
 ```
+
+![MCP sandbox flow](../assets/diagrams/ai-mcp-sandbox-lab.png)
 
 ## Step 1: Export the Offline Indicator Catalog
 

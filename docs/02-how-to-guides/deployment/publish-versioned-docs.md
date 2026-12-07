@@ -69,7 +69,7 @@ static Apache web server.
 
 1. Open the GitHub Actions tab and select `.github/workflows/docs-deploy.yml`.
 
-2. Start `workflow_dispatch` with target `version` (for example `2.9.4`),
+2. Start `workflow_dispatch` with target `version` (for example `2.9.5`),
    `alias` (`latest`), and `set_default`.
 
 3. Set `dry_run` to `true` for a rehearsal, or set `false` to push `docs-site`
@@ -82,7 +82,7 @@ static Apache web server.
 
    ```bash
    git fetch origin docs-site:docs-site || true
-   mike deploy --branch docs-site --update-aliases 2.9.4 latest
+   mike deploy --branch docs-site --update-aliases 2.9.5 latest
    mike set-default --branch docs-site latest
    ```
 
@@ -120,14 +120,14 @@ alias immediately:
 1. Delete the broken version directory from the `docs-site` branch:
 
    ```bash
-   mike delete --branch docs-site 2.9.4
+   mike delete --branch docs-site 2.9.5
    ```
 
 2. Point the `latest` alias back to the previous healthy version (for example
-   `2.9.3`):
+   `2.9.4`):
 
    ```bash
-   mike deploy --branch docs-site --update-aliases 2.9.3 latest
+   mike deploy --branch docs-site --update-aliases 2.9.4 latest
    mike set-default --branch docs-site latest
    git push origin docs-site
    ```
