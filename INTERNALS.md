@@ -57,6 +57,9 @@
 - [MySQLTuner AI Agent Remediation & MCP Server Architecture](#mysqltuner-ai-agent-remediation--mcp-server-architecture)
 - [MySQLTuner Workload Profiling & Auto-Increment Optimization](#mysqltuner-workload-profiling--auto-increment-optimization)
 - [MySQLTuner Enhanced Galera Cluster & Group Replication](#mysqltuner-enhanced-galera-cluster--group-replication)
+- [MySQLTuner Modern Audit Engine & Subroutines (v2.9.4)](#mysqltuner-modern-audit-engine--subroutines-v294)
+- [MySQLTuner Engine & Diagnostic Updates (v2.9.5)](#mysqltuner-engine--diagnostic-updates-v295)
+- [MySQLTuner Indicator Catalog Export](#mysqltuner-indicator-catalog-export)
 
 ## MySQLTuner steps
 
@@ -151,11 +154,13 @@
 ## MySQLTuner Server version checks
 
 - EOL MySQL and MariaDB version check
-- Currently MySQL < 8.0 and MariaDB < 10.11 are considered EOL (per official vendor lifecycle and mysql_support.md / mariadb_support.md)
+- Currently MySQL < 8.4 (including MySQL 8.0, EOL 2026-04-30) and MariaDB < 10.11 are considered EOL (per official vendor lifecycle and mysql_support.md / mariadb_support.md)
 - Using supported LTS releases for production stability and performance
 - MySQL 9.x readiness: detection of removed variables and eliminated authentication methods
 - Supported versions are labelled `(LTS)` or `(short-term support)`; cycles come from `build/ci_matrix.json` (`lts`, `legacy_supported`, `short_term`) via `build/sync_supported_versions.pl`
 - MariaDB deprecated aliases (`tx_isolation` >= 11.1, `innodb_prefix_index_cluster_optimization` >= 10.10) are reported only when explicitly configured (`information_schema.SYSTEM_VARIABLES.GLOBAL_VALUE_ORIGIN` = CONFIG, COMMAND-LINE or SQL)
+- Smart Migration LTS Advisor (`check_migration_advisor()`): flags removed or deprecated variables across MySQL 8.4/9.0 (`default_authentication_plugin`, `binlog_transaction_dependency_tracking`, `avoid_temporal_upgrade`, `expire_logs_days`, `character_set_server = utf8`) and MariaDB 11.x (`innodb_defragment`, `innodb_change_buffering`)
+- Removed InnoDB variable scanner (`check_removed_innodb_variables()`): detects legacy InnoDB parameters removed across MySQL and MariaDB major versions
 
 ## Mysql error log file analysis
 
@@ -204,6 +209,7 @@
 - Remote user SSL enforcement:
   - Check if remote users (`%` host) require SSL
 - CSV export of SSL issues (with --dumpdir)
+- Security Hardening 2.0 (`check_security_2_0()`): reports global TLS availability via `get_server_tls_status()`, minimum `tls_version`, and InnoDB redo log encryption at rest (`innodb_redo_log_encrypt = ON`)
 
 ## MySQLTuner authentication plugin auditing
 
@@ -301,6 +307,7 @@
   - Query Cache DISABLED, ALL REQUEST or ON DEMAND
   - Query Cache Size
   - Query cache hit ratio (cache efficiency)
+- MariaDB `QUERY_CACHE_INFO` plugin audit (`mariadb_query_cache_info()`): inspects `information_schema.query_cache_info` when the plugin is `ACTIVE`
 
 ## MySQLTuner memory checks
 
@@ -325,6 +332,7 @@
 - Replication Semisync replica
 - XA support activated
 - Replication started?
+- Advanced replication & topology intelligence (`check_replication_advanced()`): runs `discover_cluster_topology()`, skips advanced checks on localhost-only instances, diagnoses IO vs SQL thread bottlenecks, and performs GTID gap checks
 
 ## MySQLTuner InnoDB information
 
@@ -438,6 +446,7 @@
 - Check that Performance schema is deactivated for 5.5- version
 - Check that Sys schema is installed
 - Sys Schema version
+- Modular execution (`mysql_pfs()`): orchestrates 12 specialized helper subroutines (`mysql_pfs_stage_and_wait_profiling`, `mysql_pfs_sys_user_metrics`, `mysql_pfs_sys_host_metrics`, `mysql_pfs_io_and_stages`, `mysql_pfs_innodb_and_threads`, `mysql_pfs_statements`, `mysql_pfs_unused_and_full_scans`, `mysql_pfs_file_and_wait_io`, `mysql_pfs_index_and_table_latency`, `mysql_pfs_buffer_and_query_stats`, `mysql_pfs_sort_and_temp_queries`, `mysql_pfs_events_waits_summary`)
 - Top user per connection
 - Top user per statement
 - Top user per statement latency
@@ -815,4 +824,30 @@ MySQLTuner v2.9.5 refines SQL error visibility, multi-schema scalability, and cr
 - **Scoped Per-Schema `AUTO_INCREMENT` Audits**: Replaces global `information_schema` scans in `check_storage_engines` and `check_workload_traffic` with user-schema-scoped `BASE TABLE` queries (`LIMIT 10001`), marking incomplete or truncated results explicitly in `%result` (#1047).
 - **MariaDB `NO_AUTO_CREATE_USER` & Capacity Forecast Gating**: Gates `NO_AUTO_CREATE_USER` migration warnings on `!is_mariadb()`, and separates zero/missing database-size telemetry from insufficient uptime in `predictive_capacity_analysis` (#1047).
 - **Catalog Export & Perl 5.16 Compatibility**: Exports normalized `clean_label` entries in `--list-indicators` JSON (`#80`) and moves `no strict 'refs'` outside `map { ... }` blocks for CentOS 7 Perl 5.16.3 compatibility (#1055).
+- **Authoritative MariaDB Version Detection (`is_mariadb()`)**: Preserves MariaDB identity across single-hyphen version strings (for example `10.4.34-MariaDB`) during `calculations()` and routes downstream checks through `is_mariadb()` (#93).
+- **CLI Security, Streaming CSV Dump & Modular `mysql_pfs` Decomposition**: Shell-quotes host, socket, pipe, and protocol arguments in `mysql_setup()`, migrates dump I/O to 3-argument `open` and Core `IO::Compress::Gzip`, decomposes `dump_result` and `mysql_pfs` into focused helpers, and routes `infoprintcmd` through `execute_system_command` (#94).
+- **MCP Server Security & SSE Transport Hardening**: Passes `DB_PASSWORD` via `MYSQL_PWD`, enforces subprocess timeouts, constant-time Bearer token checks, bounded POST bodies, lazy cache fallback, SQL allowlists, and MCP `2024-11-05` SSE routing in `build/mcp_server.py` (#95).
+- **CI Matrix & Zero-Warning Gate Modernization**: Removes EOL MySQL `8.0` from `legacy_supported` and `ci_default` in `build/ci_matrix.json`, enforces zero-warning test and SQL static lint gates, and aligns `docs/03-reference/architecture-specs/capabilities-and-indicators.md` with live `--list-indicators` output (#96, #97).
+
+## MySQLTuner Indicator Catalog Export
+
+Executing `perl mysqltuner.pl --list-indicators` exports the complete offline indicator catalog in JSON without connecting to a database (`version`: `2.9.5`).
+
+- **Summary Totals**: `1,117` indicators (`163` `OK` / `good`, `320` `WARN` / `bad`, `581` `INFO` / `info`, `53` `REC` / `rec`) across `39` feature subroutines (`34` report sections + `5` standalone audit subroutines).
+- **JSON Top-Level Contract**: `version`, `summary`, `features`, `cli_options`, `diagnostics` (`good`/`bad`/`info` unique `clean_label` buckets), and `indicators` (`id`, `subroutine`, `category`, `severity`, `status`, `type`, `description`, `clean_label`).
+- **Category Breakdown**:
+
+| Category | Total | `OK` | `WARN` | `INFO` | `REC` |
+| :--- | :--- | :--- | :--- | :--- | :--- |
+| `Performance` | `361` | `30` | `55` | `276` | `0` |
+| `General` | `238` | `34` | `88` | `116` | `0` |
+| `Storage` | `192` | `32` | `53` | `107` | `0` |
+| `HA` | `166` | `34` | `70` | `31` | `31` |
+| `System` | `77` | `19` | `20` | `33` | `5` |
+| `Security` | `63` | `10` | `22` | `14` | `17` |
+| `Modeling` | `14` | `3` | `11` | `0` | `0` |
+| `Capacity` | `5` | `1` | `1` | `3` | `0` |
+| `Automation` | `1` | `0` | `0` | `1` | `0` |
+
+For the full reference specification, Weighted Health Score weights, and storage engine matrix, see [docs/03-reference/architecture-specs/capabilities-and-indicators.md](docs/03-reference/architecture-specs/capabilities-and-indicators.md).
 

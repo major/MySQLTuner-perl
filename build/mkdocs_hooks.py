@@ -414,13 +414,30 @@ def _load_indicators_summary(repo_root: Path) -> dict[str, Any]:
         )
 
     data = json.loads(proc.stdout)
-    if not isinstance(data, dict) or not isinstance(data.get("summary"), dict):
+    if (
+        not isinstance(data, dict)
+        or not isinstance(data.get("summary"), dict)
+        or not isinstance(data.get("indicators"), list)
+    ):
         raise RuntimeError("Invalid JSON schema returned by mysqltuner.pl --list-indicators --json")
     return data
 
 
+CATEGORY_ORDER = (
+    "Performance",
+    "General",
+    "Storage",
+    "HA",
+    "System",
+    "Security",
+    "Modeling",
+    "Capacity",
+    "Automation",
+)
+
+
 def _build_indicators_summary(repo_root: Path) -> str:
-    """Render live indicator counts from mysqltuner.pl --list-indicators --json."""
+    """Render live indicator counts and 9-category breakdown from mysqltuner.pl --list-indicators --json."""
     data = _load_indicators_summary(repo_root)
     version = str(data.get("version", "unknown"))
     summary = data["summary"]
@@ -435,7 +452,31 @@ def _build_indicators_summary(repo_root: Path) -> str:
         f"| Recommendations (`REC`) | `{summary.get('rec', 0)}` | `summary.rec` |",
         f"| Feature Subroutines | `{summary.get('features', 0)}` | `summary.features` |",
     ]
-    return "\n".join(rows)
+
+    by_cat: dict[str, dict[str, int]] = {}
+    for ind in data.get("indicators", []):
+        if not isinstance(ind, dict):
+            continue
+        cat = str(ind.get("category") or "General")
+        sev = str(ind.get("severity") or "")
+        stats = by_cat.setdefault(cat, {"total": 0, "OK": 0, "WARN": 0, "INFO": 0, "REC": 0})
+        stats["total"] += 1
+        if sev in stats:
+            stats[sev] += 1
+
+    ordered_cats = list(CATEGORY_ORDER) + [c for c in sorted(by_cat) if c not in CATEGORY_ORDER]
+    cat_rows = [
+        "| Category | Total | `OK` | `WARN` | `INFO` | `REC` |",
+        "| :--- | :--- | :--- | :--- | :--- | :--- |",
+    ]
+    for cat in ordered_cats:
+        stats = by_cat.get(cat, {})
+        cat_rows.append(
+            f"| `{cat}` | `{stats.get('total', 0)}` | `{stats.get('OK', 0)}` | "
+            f"`{stats.get('WARN', 0)}` | `{stats.get('INFO', 0)}` | `{stats.get('REC', 0)}` |"
+        )
+
+    return "\n".join(rows) + "\n\n" + "\n".join(cat_rows)
 
 
 def _load_whitelisted_source(repo_root: Path, rel_path: str) -> str:

@@ -1110,6 +1110,13 @@ sub get_indicator_export_data {
             my $sub_name =
               @sub_positions ? $sub_positions[$sub_idx][1] : 'main';
 
+            next
+              if $sub_name eq 'get_indicator_export_data'
+              || $sub_name eq 'goodprint'
+              || $sub_name eq 'infoprint'
+              || $sub_name eq 'badprint'
+              || $sub_name eq 'push_recommendation';
+
             my ( $sev, $type, $desc, $cat_hint );
             if ( $func eq 'goodprint' ) {
                 $sev  = 'OK';

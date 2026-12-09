@@ -83,7 +83,7 @@ generate_usage:
 generate_cve:
 	@echo "[$$(date '+%Y-%m-%d %H:%M:%S')] [MAKE] Starting generate_cve..." >> execution.log
 	perl ./build/updateCVElist.pl
-	git add ./vulnerabilities.csv
+	git add ./vulnerabilities.csv ./docs/03-reference/configuration/thresholds-and-files.md
 	git commit -m "docs: generate vulnerabilities list" || echo "No changes to commit"
 	@echo "[$$(date '+%Y-%m-%d %H:%M:%S')] [MAKE] Finished generate_cve." >> execution.log
 

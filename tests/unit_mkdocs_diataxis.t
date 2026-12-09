@@ -323,10 +323,13 @@ PY
 
         my $py_hooks = <<'PY';
 import hashlib
+import json
 import pathlib
+import subprocess
 import sys
 
 root = pathlib.Path(sys.argv[1]).resolve()
+perl_bin = sys.argv[2]
 sys.path.insert(0, str(root / "build"))
 import mkdocs_hooks as hooks
 
@@ -378,6 +381,54 @@ ind_md = hooks.on_page_markdown(
 assert "| Live Metric | Count | JSON Field |" in ind_md, ind_md
 assert "`summary.total`" in ind_md, ind_md
 assert "`<!-- AUTO_INDICATORS_SUMMARY -->`" in ind_md, ind_md
+
+proc = subprocess.run(
+    [perl_bin, str(root / "mysqltuner.pl"), "--list-indicators", "--json"],
+    cwd=str(root),
+    capture_output=True,
+    text=True,
+    encoding="utf-8",
+    check=True,
+)
+live_data = json.loads(proc.stdout)
+live_summary = live_data["summary"]
+assert f"| Total Indicators | `{live_summary['total']}` | `summary.total` |" in ind_md, ind_md
+
+expected_cats = (
+    "Performance",
+    "General",
+    "Storage",
+    "HA",
+    "System",
+    "Security",
+    "Modeling",
+    "Capacity",
+    "Automation",
+)
+by_cat = {}
+for ind in live_data.get("indicators", []):
+    cat = str(ind.get("category") or "General")
+    sev = str(ind.get("severity") or "")
+    stats = by_cat.setdefault(cat, {"total": 0, "OK": 0, "WARN": 0, "INFO": 0, "REC": 0})
+    stats["total"] += 1
+    if sev in stats:
+        stats[sev] += 1
+
+cat_header = "| Category | Total | `OK` | `WARN` | `INFO` | `REC` |"
+assert cat_header in ind_md, ind_md
+cat_section = ind_md.split(cat_header, 1)[1]
+actual_cat_rows = [ln for ln in cat_section.splitlines() if ln.startswith("| `")]
+expected_cat_rows = [
+    (
+        f"| `{cat}` | `{by_cat.get(cat, {}).get('total', 0)}` | "
+        f"`{by_cat.get(cat, {}).get('OK', 0)}` | "
+        f"`{by_cat.get(cat, {}).get('WARN', 0)}` | "
+        f"`{by_cat.get(cat, {}).get('INFO', 0)}` | "
+        f"`{by_cat.get(cat, {}).get('REC', 0)}` |"
+    )
+    for cat in expected_cats
+]
+assert actual_cat_rows == expected_cat_rows, (actual_cat_rows, expected_cat_rows)
 
 class _DummyFile:
     def __init__(self, src_uri):
@@ -434,7 +485,7 @@ assert pre_hashes == post_hashes, "releases/v*.md must remain unmodified on disk
 
 print("HOOKS_UNIT_OK")
 PY
-        my ( $hrc, $hout ) = run_py_script( $PYTHON_BIN, $py_hooks, $PROJECT_ROOT );
+        my ( $hrc, $hout ) = run_py_script( $PYTHON_BIN, $py_hooks, $PROJECT_ROOT, $^X );
         is( $hrc, 0, "mkdocs_hooks.py unit suite exited 0: $hout" );
         like( $hout, qr/HOOKS_UNIT_OK/, 'All mkdocs_hooks.py assertions passed' );
     }
@@ -630,7 +681,7 @@ subtest 'Subtest 6: Live mkdocs build --strict smoke test' => sub {
     my $mkdocs_bin  = ( -f $venv_mkdocs && -x $venv_mkdocs ) ? $venv_mkdocs : has_binary('mkdocs');
 
   SKIP: {
-        skip 'mkdocs not available in test environment (chroot/sbuild safe skip)', 13 unless defined $mkdocs_bin;
+        skip 'mkdocs not available in test environment (chroot/sbuild safe skip)', 25 unless defined $mkdocs_bin;
 
         my $tmp_site = tempdir( CLEANUP => 1 );
         my $config   = File::Spec->catfile( $PROJECT_ROOT, 'mkdocs.yml' );
@@ -671,6 +722,42 @@ subtest 'Subtest 6: Live mkdocs build --strict smoke test' => sub {
             qr/<!--\s*(?:CURRENT_VERSION|AUTO_RELEASES_TABLE|AUTO_INDICATORS_SUMMARY|INCLUDE_SOURCE:)/,
             'No unexpanded hook tokens remain in built HTML'
         );
+
+        my ($live_snapshot) = ( $cap_html =~ /(Live Metric[\s\S]*?)Offline Catalog JSON Schema/ );
+        $live_snapshot = '' unless defined $live_snapshot;
+        ok( length($live_snapshot) > 0, 'Extracted injected Live Build-Time Verification HTML slice' );
+        like(
+            $live_snapshot,
+            qr{<th[^>]*>Category</th>\s*<th[^>]*>Total</th>\s*<th[^>]*><code>OK</code></th>\s*<th[^>]*><code>WARN</code></th>\s*<th[^>]*><code>INFO</code></th>\s*<th[^>]*><code>REC</code></th>},
+            'capabilities-and-indicators renders injected 9-category breakdown header'
+        );
+
+        my $mt_script = File::Spec->catfile( $PROJECT_ROOT, 'mysqltuner.pl' );
+        my $err_log   = File::Spec->catfile( $tmp_site, 'indicators_stderr.log' );
+        my $json_raw  = qx("$^X" "$mt_script" --list-indicators --json 2>"$err_log");
+        my $jrc       = $? >> 8;
+        is( $jrc, 0, 'mysqltuner.pl --list-indicators --json exits 0 for Subtest 6 HTML parity' );
+
+        my $live_data = eval { decode_json($json_raw) } || {};
+        my %by_cat;
+        for my $ind ( @{ $live_data->{indicators} // [] } ) {
+            my $cat = $ind->{category} // 'General';
+            my $sev = $ind->{severity} // '';
+            $by_cat{$cat}{total}++;
+            $by_cat{$cat}{$sev}++;
+        }
+        for my $cat (qw(Performance General Storage HA System Security Modeling Capacity Automation)) {
+            my $tot  = $by_cat{$cat}{total} // 0;
+            my $ok   = $by_cat{$cat}{OK}    // 0;
+            my $warn = $by_cat{$cat}{WARN}  // 0;
+            my $info = $by_cat{$cat}{INFO}  // 0;
+            my $rec  = $by_cat{$cat}{REC}   // 0;
+            like(
+                $live_snapshot,
+                qr{<tr>\s*<td[^>]*><code>\Q$cat\E</code></td>\s*<td[^>]*><code>\Q$tot\E</code></td>\s*<td[^>]*><code>\Q$ok\E</code></td>\s*<td[^>]*><code>\Q$warn\E</code></td>\s*<td[^>]*><code>\Q$info\E</code></td>\s*<td[^>]*><code>\Q$rec\E</code></td>\s*</tr>},
+                "Rendered HTML $cat breakdown matches live ($tot: $ok/$warn/$info/$rec)"
+            );
+        }
     }
 };
 
@@ -696,6 +783,30 @@ subtest 'Subtest 7: Live --list-indicators parity with capabilities-and-indicato
     like( $cap_md, qr/\|\s*Information Points \(`INFO`\)\s*\|\s*`\Q$s->{info}\E`\s*\|/, "capabilities-and-indicators.md info matches live ($s->{info})" );
     like( $cap_md, qr/\|\s*Recommendations \(`REC`\)\s*\|\s*`\Q$s->{rec}\E`\s*\|/, "capabilities-and-indicators.md rec matches live ($s->{rec})" );
     like( $cap_md, qr/\|\s*Feature Subroutines\s*\|\s*`\Q$s->{features}\E`\s*\|/, "capabilities-and-indicators.md features matches live ($s->{features})" );
+
+    my %by_cat;
+    for my $ind ( @{ $data->{indicators} // [] } ) {
+        my $cat = $ind->{category} // '';
+        my $sev = $ind->{severity} // '';
+        $by_cat{$cat}{total}++;
+        $by_cat{$cat}{$sev}++;
+    }
+    my @expected_cats = qw(Performance General Storage HA System Security Modeling Capacity Automation);
+    for my $cat (@expected_cats) {
+        my $tot  = $by_cat{$cat}{total} // 0;
+        my $ok   = $by_cat{$cat}{OK}    // 0;
+        my $warn = $by_cat{$cat}{WARN}  // 0;
+        my $info = $by_cat{$cat}{INFO}  // 0;
+        my $rec  = $by_cat{$cat}{REC}   // 0;
+        like(
+            $cap_md,
+            qr/\|\s*`\Q$cat\E`\s*\|\s*`\Q$tot\E`\s*\|\s*`\Q$ok\E`\s*\|\s*`\Q$warn\E`\s*\|\s*`\Q$info\E`\s*\|\s*`\Q$rec\E`\s*\|/,
+            "capabilities-and-indicators.md $cat breakdown matches live ($tot: $ok/$warn/$info/$rec)"
+        );
+    }
+    for my $field (qw(clean_label subroutine severity category cli_options diagnostics)) {
+        like( $cap_md, qr/`\Q$field\E`/, "capabilities-and-indicators.md documents JSON field '$field'" );
+    }
 };
 
 # ===========================================================================
@@ -881,6 +992,57 @@ subtest 'Subtest 10: supported-versions.md SQL privilege keywords match mysqltun
     like( $sv_md, qr/\| MariaDB 10\.5\+ \| `[^`]*REPLICATION MASTER ADMIN[^`]*` \|/, 'supported-versions.md uses valid MariaDB privilege REPLICATION MASTER ADMIN' );
     unlike( $sv_md, qr/\bREPLICATION REPLICA\b/,      'supported-versions.md forbids invalid SQL keyword REPLICATION REPLICA' );
     unlike( $sv_md, qr/\bREPLICATION SOURCE ADMIN\b/, 'supported-versions.md forbids invalid SQL keyword REPLICATION SOURCE ADMIN' );
+};
+
+# ===========================================================================
+# Subtest 11: Live parity for supported-versions.md and thresholds-and-files.md
+# ===========================================================================
+subtest 'Subtest 11: Live parity for supported-versions.md and thresholds-and-files.md' => sub {
+    my $matrix_raw = slurp_raw( File::Spec->catfile( $PROJECT_ROOT, 'build', 'ci_matrix.json' ) );
+    my $matrix     = eval { decode_json($matrix_raw) };
+    ok( ref($matrix) eq 'HASH' && ref( $matrix->{engines} ) eq 'HASH', 'Decoded build/ci_matrix.json cleanly' )
+      or return;
+
+    my $my_eng      = $matrix->{engines}{mysql} // {};
+    my $format_list = sub {
+        my ($arr) = @_;
+        return 'None' unless ref($arr) eq 'ARRAY' && @{$arr};
+        return join ', ', map { "`$_`" } @{$arr};
+    };
+
+    my $exp_lts    = $format_list->( $my_eng->{lts} );
+    my $exp_legacy = $format_list->( $my_eng->{legacy_supported} );
+    my $exp_short  = $format_list->( $my_eng->{short_term} );
+    my $exp_ci     = $format_list->( $my_eng->{ci_default} );
+
+    my $sv_md = slurp_raw( File::Spec->catfile( $PROJECT_ROOT, 'docs', '03-reference', 'architecture-specs', 'supported-versions.md' ) );
+    like(
+        $sv_md,
+        qr/\|\s*MySQL\s*\|\s*\Q$exp_lts\E\s*\|\s*\Q$exp_legacy\E\s*\|\s*\Q$exp_short\E\s*\|\s*\Q$exp_ci\E\s*\|/,
+        'supported-versions.md MySQL release cycles match build/ci_matrix.json'
+    );
+
+    my $count_lines = sub {
+        my ($rel) = @_;
+        my $raw   = slurp_raw( File::Spec->catfile( $PROJECT_ROOT, $rel ) );
+        my @lines = split /\n/, $raw;
+        return scalar @lines;
+    };
+    my $pw_lines  = $count_lines->('basic_passwords.txt');
+    my $cve_lines = $count_lines->('vulnerabilities.csv');
+
+    my $tf_md = slurp_raw( File::Spec->catfile( $PROJECT_ROOT, 'docs', '03-reference', 'configuration', 'thresholds-and-files.md' ) );
+    like(
+        $tf_md,
+        qr/`basic_passwords\.txt`\s*\|\s*Plain text \(`\Q$pw_lines\E` tokens\)/,
+        "thresholds-and-files.md basic_passwords.txt count matches live ($pw_lines)"
+    );
+    my ($doc_cve_rows) = ( $tf_md =~ /`vulnerabilities\.csv`\s*\|\s*Semicolon CSV \(`(\d+)` rows\)/ );
+    ok( defined $doc_cve_rows, 'thresholds-and-files.md documents numeric vulnerabilities.csv row count' );
+    if ( defined $doc_cve_rows ) {
+        cmp_ok( $doc_cve_rows, '>=', 2000,       "Documented vulnerabilities.csv rows ($doc_cve_rows) >= 2000" );
+        cmp_ok( $doc_cve_rows, '<=', $cve_lines, "Documented vulnerabilities.csv rows ($doc_cve_rows) <= live line count ($cve_lines)" );
+    }
 };
 
 done_testing();

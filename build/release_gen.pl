@@ -153,20 +153,54 @@ sub get_cli_options {
 
 sub analyze_indicators {
     my ($content) = @_;
-    my ($code)    = split /^__(?:END|DATA)__/m, ( $content // '' );
-    $code //= '';
-    my @good = ( $code =~ /(?<!sub\s)\bgoodprint\b/g );
-    my @bad  = ( $code =~ /(?<!sub\s)\bbadprint\b/g );
-    my @info = ( $code =~ /(?<!sub\s)\binfoprint\b/g );
-    my @rec  = ( $code =~ /(?<!sub\s)\bpush_recommendation\b/g );
+    my ($code)    = split /^__(?:END|DATA)__/m, ( defined($content) ? $content : '' );
+    $code = '' unless defined $code;
 
-    my %counts = (
-        good  => scalar(@good),
-        bad   => scalar(@bad),
-        info  => scalar(@info),
-        rec   => scalar(@rec),
-        total => scalar(@good) + scalar(@bad) + scalar(@info) + scalar(@rec)
+    my @sub_positions;
+    while ( $code =~ /^\s*sub\s+([a-zA-Z0-9_]+)\s*\{/mg ) {
+        push @sub_positions, [ pos($code), $1 ];
+    }
+
+    my $sub_idx = 0;
+    my %counts  = (
+        good  => 0,
+        bad   => 0,
+        info  => 0,
+        rec   => 0,
+        total => 0,
     );
+
+    while ( $code =~ /(?<!sub\s)\b(goodprint|badprint|infoprint|push_recommendation)\b/g ) {
+        my $func = $1;
+        my $p    = pos($code);
+
+        while ( $sub_idx < $#sub_positions && $sub_positions[ $sub_idx + 1 ][0] <= $p ) {
+            $sub_idx++;
+        }
+        my $sub_name = @sub_positions ? $sub_positions[$sub_idx][1] : 'main';
+
+        next
+          if $sub_name eq 'get_indicator_export_data'
+          || $sub_name eq 'goodprint'
+          || $sub_name eq 'infoprint'
+          || $sub_name eq 'badprint'
+          || $sub_name eq 'push_recommendation';
+
+        if ( $func eq 'goodprint' ) {
+            $counts{good}++;
+        }
+        elsif ( $func eq 'badprint' ) {
+            $counts{bad}++;
+        }
+        elsif ( $func eq 'infoprint' ) {
+            $counts{info}++;
+        }
+        elsif ( $func eq 'push_recommendation' ) {
+            $counts{rec}++;
+        }
+        $counts{total}++;
+    }
+
     return \%counts;
 }
 

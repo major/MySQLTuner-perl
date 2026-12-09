@@ -65,7 +65,7 @@ subtest 'Subtest 3: Features Contract Verification' => sub {
 
 # --- Subtest 4: Indicators Metadata & Required Fields ---
 subtest 'Subtest 4: Indicators Metadata & Required Fields' => sub {
-    plan tests => 10;
+    plan tests => 13;
 
     my @indicators = @{ $data->{indicators} // [] };
     cmp_ok( scalar @indicators, '>=', 500, 'Catalog contains >= 500 indicators' );
@@ -92,6 +92,7 @@ subtest 'Subtest 4: Indicators Metadata & Required Fields' => sub {
     my $missing_desc        = 0;
     my $missing_clean_label = 0;
     my $bad_clean_label     = 0;
+    my $self_detection      = 0;
 
     for my $ind (@indicators) {
         $invalid_id++          unless defined $ind->{id} && $ind->{id} =~ /^IND-\d{4,}$/;
@@ -105,6 +106,9 @@ subtest 'Subtest 4: Indicators Metadata & Required Fields' => sub {
             $bad_clean_label++
               if length( $ind->{clean_label} ) < 12 || $ind->{clean_label} =~ /`/;
         }
+        $self_detection++
+          if defined $ind->{subroutine}
+          && $ind->{subroutine} =~ /^(?:get_indicator_export_data|goodprint|infoprint|badprint|push_recommendation)$/;
     }
 
     is( $invalid_id,          0, '100% of indicators have compliant identifier format (IND-XXXX)' );
@@ -115,9 +119,18 @@ subtest 'Subtest 4: Indicators Metadata & Required Fields' => sub {
     is( $missing_desc,        0, '100% of indicators have defined description string' );
     is( $missing_clean_label, 0, '100% of indicators define clean_label key' );
     is( $bad_clean_label,     0, '100% of non-empty clean_label strings are >= 12 chars and backtick-free' );
+    is( $self_detection,      0, 'Zero indicators have subroutine matching get_indicator_export_data or print/recommendation wrappers' );
 
     my $first = $indicators[0];
     ok( defined $first && $first->{id} eq 'IND-0001', 'First indicator is indexed as IND-0001' );
+    ok(
+        defined $first && defined $first->{subroutine} && $first->{subroutine} ne 'get_indicator_export_data',
+        'IND-0001 has subroutine ne get_indicator_export_data'
+    );
+    ok(
+        defined $first && defined $first->{description} && length( $first->{description} ) > 0,
+        'IND-0001 has non-empty description'
+    );
 };
 
 # --- Subtest 5: Summary Metrics & Mathematical Consistency ---

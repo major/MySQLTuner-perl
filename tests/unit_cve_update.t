@@ -9,8 +9,10 @@ use warnings;
 use Test::More;
 use FindBin;
 use File::Spec;
+use Cwd ();
+use File::Temp qw(tempdir);
 
-plan tests => 6;
+plan tests => 7;
 
 # --- Subtest 1: sync_eol_dates.pl Compilation & Syntax ---
 subtest 'sync_eol_dates.pl Syntax & Dependency Check' => sub {
@@ -120,6 +122,120 @@ subtest 'Generated Support Markdown Structure' => sub {
         ok( @cycles > 1 && $sorted, "${product}_support.md rows are sorted newest version first" );
         is( $bad_rows, 0, "${product}_support.md rows match | ver | date | LTS | status | format" );
     }
+};
+
+# --- Subtest 7: updateCVElist.pl --sync-docs Sandbox & Live Doc Parity ---
+subtest 'updateCVElist.pl --sync-docs Sandbox & Live Doc Parity' => sub {
+    plan tests => 9;
+
+    my $orig_cwd = Cwd::getcwd();
+    my $root     = File::Spec->catdir( $FindBin::Bin, '..' );
+    my $script   = Cwd::abs_path( File::Spec->catfile( $root, 'build', 'updateCVElist.pl' ) );
+    my $live_doc = File::Spec->catfile( $root, 'docs', '03-reference', 'configuration', 'thresholds-and-files.md' );
+    my $live_csv = File::Spec->catfile( $root, 'vulnerabilities.csv' );
+
+    open my $live_doc_fh, '<:raw', $live_doc or die "Cannot open $live_doc: $!\n";
+    my $doc_content = do { local $/ = undef; <$live_doc_fh> };
+    close $live_doc_fh;
+
+    my $stale_doc      = $doc_content;
+    my $stale_replaced = ( $stale_doc =~ s/(`vulnerabilities\.csv`\s*\|\s*Semicolon CSV \()`\d+`( rows\))/${1}`1966`${2}/ );
+
+    my $mk_doc_sandbox = sub {
+        my ($sandbox_dir) = @_;
+        for my $subdir (
+            File::Spec->catdir( $sandbox_dir, 'docs' ),
+            File::Spec->catdir( $sandbox_dir, 'docs', '03-reference' ),
+            File::Spec->catdir( $sandbox_dir, 'docs', '03-reference', 'configuration' ),
+          )
+        {
+            mkdir $subdir or die "Cannot mkdir $subdir: $!\n";
+        }
+        my $sb_doc = File::Spec->catfile( $sandbox_dir, 'docs', '03-reference', 'configuration', 'thresholds-and-files.md' );
+        open my $dfh, '>:raw', $sb_doc or die "Cannot write $sb_doc: $!\n";
+        print {$dfh} $stale_doc;
+        close $dfh or die "Cannot close $sb_doc: $!\n";
+        return $sb_doc;
+    };
+
+    my $sandbox_ok      = tempdir( CLEANUP => 1 );
+    my $sandbox_missing = tempdir( CLEANUP => 1 );
+    my $sandbox_empty   = tempdir( CLEANUP => 1 );
+
+    my ( $sync_exit, $sync_out, $updated_doc );
+    my ( $missing_exit, $empty_exit );
+    my $sandbox_err;
+
+    eval {
+        # 1. Positive sandbox: 5-row synthetic vulnerabilities.csv + stale (`1966` rows) doc
+        my $sb_doc_ok = $mk_doc_sandbox->($sandbox_ok);
+        my $sb_csv_ok = File::Spec->catfile( $sandbox_ok, 'vulnerabilities.csv' );
+        open my $cfh, '>:raw', $sb_csv_ok or die "Cannot write $sb_csv_ok: $!\n";
+        for my $i ( 1 .. 5 ) {
+            print {$cfh} "8.0.$i;8;0;$i;CVE-2026-000$i;PUBLISHED;Synthetic test entry $i\n";
+        }
+        close $cfh or die "Cannot close $sb_csv_ok: $!\n";
+
+        chdir($sandbox_ok) or die "Cannot chdir to $sandbox_ok: $!\n";
+        $sync_out  = `"$^X" "$script" --sync-docs 2>&1`;
+        $sync_exit = $? >> 8;
+
+        open my $ufh, '<:raw', $sb_doc_ok or die "Cannot open $sb_doc_ok: $!\n";
+        $updated_doc = do { local $/ = undef; <$ufh> };
+        close $ufh;
+
+        # 2. Negative sandbox: missing vulnerabilities.csv
+        $mk_doc_sandbox->($sandbox_missing);
+        chdir($sandbox_missing) or die "Cannot chdir to $sandbox_missing: $!\n";
+        my $missing_out = `"$^X" "$script" --sync-docs 2>&1`;
+        $missing_exit = $? >> 8;
+
+        # 3. Negative sandbox: 0-row (empty) vulnerabilities.csv
+        $mk_doc_sandbox->($sandbox_empty);
+        my $sb_csv_empty = File::Spec->catfile( $sandbox_empty, 'vulnerabilities.csv' );
+        open my $efh, '>:raw', $sb_csv_empty or die "Cannot write $sb_csv_empty: $!\n";
+        close $efh or die "Cannot close $sb_csv_empty: $!\n";
+
+        chdir($sandbox_empty) or die "Cannot chdir to $sandbox_empty: $!\n";
+        my $empty_out = `"$^X" "$script" --sync-docs 2>&1`;
+        $empty_exit = $? >> 8;
+        1;
+    } or do {
+        $sandbox_err = $@ || 'Sandbox execution failed';
+    };
+
+    chdir($orig_cwd) if defined $orig_cwd;
+    die $sandbox_err if defined $sandbox_err;
+
+    ok( $stale_replaced, 'Seeded synthetic thresholds-and-files.md with stale (`1966` rows)' );
+    is( $sync_exit, 0, 'updateCVElist.pl --sync-docs exits 0 on valid 5-row synthetic sandbox' )
+      or diag($sync_out);
+    like(
+        $updated_doc,
+        qr/`vulnerabilities\.csv`\s*\|\s*Semicolon CSV \(`5` rows\)/,
+        'Sandbox thresholds-and-files.md updated row count to (`5` rows)'
+    );
+
+    my @orig_other = grep { $_ !~ /`vulnerabilities\.csv`\s*\|/ } split /\n/, $stale_doc,   -1;
+    my @upd_other  = grep { $_ !~ /`vulnerabilities\.csv`\s*\|/ } split /\n/, $updated_doc, -1;
+    is_deeply( \@upd_other, \@orig_other, 'Non-CVE rows (including basic_passwords.txt) remain untouched' );
+
+    cmp_ok( $missing_exit, '!=', 0, '--sync-docs exits non-zero when vulnerabilities.csv is missing' );
+    cmp_ok( $empty_exit,   '!=', 0, '--sync-docs exits non-zero when vulnerabilities.csv has 0 rows' );
+
+    # 4. Live repository parity check
+    open my $live_csv_fh, '<:raw', $live_csv or die "Cannot open $live_csv: $!\n";
+    my $live_csv_rows = 0;
+    while ( my $line = <$live_csv_fh> ) {
+        $line =~ s/\r?\n$//;
+        $live_csv_rows++ if $line =~ /\S/;
+    }
+    close $live_csv_fh;
+
+    my ($doc_rows) = $doc_content =~ /`vulnerabilities\.csv`\s*\|\s*Semicolon CSV \(`(\d+)` rows\)/;
+    ok( defined $doc_rows, 'Live thresholds-and-files.md documents numeric vulnerabilities.csv row count' );
+    cmp_ok( $live_csv_rows, '>', 0, "Live vulnerabilities.csv contains non-empty rows ($live_csv_rows)" );
+    is( $doc_rows, $live_csv_rows, 'Live thresholds-and-files.md row count matches live vulnerabilities.csv non-empty line count' );
 };
 
 done_testing();

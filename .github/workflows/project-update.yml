@@ -40,5 +40,5 @@ jobs:
         run: |
           git config --local user.email "action@github.com"
           git config --local user.name "GitHub Action"
-          git add vulnerabilities.csv mysqltuner.pl USAGE.md FEATURES.md
+          git add vulnerabilities.csv docs/03-reference/configuration/thresholds-and-files.md mysqltuner.pl USAGE.md FEATURES.md
           git diff --staged --quiet || (git commit -m "chore: automated project metadata update" && git push)

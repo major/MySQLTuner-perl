@@ -24,7 +24,7 @@ Release cycles below reflect `build/ci_matrix.json` and `mysqltuner.pl`
 
 | Engine | LTS Cycles | Legacy Supported | Short-Term Support | CI Default Targets |
 | :--- | :--- | :--- | :--- | :--- |
-| MySQL | `8.4`, `9.7` | `8.0` | `26.10` | `8.0`, `8.4` |
+| MySQL | `8.4`, `9.7` | None | `26.10` | `8.4`, `9.7` |
 | MariaDB | `10.11`, `11.4`, `11.8`, `12.3` | None | `13.0` | `10.11`, `11.4` |
 | Percona Server | `8.0` (CI target) | None | None | `8.0` |
 
