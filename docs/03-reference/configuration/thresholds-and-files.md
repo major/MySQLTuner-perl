@@ -8,7 +8,7 @@ thresholds, and the upstream security policy.
 | File / Path | Format | Default Lookup Order | Override / Flag | Purpose |
 | :--- | :--- | :--- | :--- | :--- |
 | `basic_passwords.txt` | Plain text (`620` tokens) | `<script_dir>/basic_passwords.txt`, then `/usr/share/mysqltuner/basic_passwords.txt` | `--passwordfile` / `--skippassword` | Dictionary for offline SHA-1 and fallback password strength checks |
-| `vulnerabilities.csv` | Semicolon CSV (`2101` rows) | `./vulnerabilities.csv`, then `/usr/share/mysqltuner/vulnerabilities.csv` | `--cvefile` | Matches `version` (`major;minor;micro`) against known CVEs |
+| `vulnerabilities.csv` | Semicolon CSV (`2103` rows) | `./vulnerabilities.csv`, then `/usr/share/mysqltuner/vulnerabilities.csv` | `--cvefile` | Matches `version` (`major;minor;micro`) against known CVEs |
 | `~/.my.cnf` | INI (`[client]`, mode `0600`) | `$HOME/.my.cnf` (`USERPROFILE` / `*_HOME` on Windows) | `--defaults-file` / `--defaults-extra-file` | Unattended client authentication credentials |
 | `~/.mylogin.cnf` | Encrypted (`mysql_config_editor`) | `$HOME/.mylogin.cnf` | `--login-path` | Encrypted local client authentication profiles |
 | `/etc/mysql/debian.cnf` | INI (`debian-sys-maint`) | Local Linux hosts only (`$doremote == 0`) | Explicit `--defaults-file` or `--login-path` | Debian/Ubuntu local maintenance login fallback |
