@@ -34,7 +34,7 @@ jobs:
           python-version: "3.12"
 
       - name: "Set up Perl environment"
-        uses: shogo82148/actions-setup-perl@3b59bd33efdae98406a9bc4b75a4aa041e11993a # v1
+        uses: shogo82148/actions-setup-perl@5ea674d4659deeadfc66a192e90a239404c012f2 # v1
         with:
           perl-version: "5.38"
 
