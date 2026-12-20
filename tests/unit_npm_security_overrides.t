@@ -69,6 +69,11 @@ subtest 'package.json defines security overrides for transitive advisories' => s
         ok(exists $overrides->{$name}, "overrides specifies $name");
         ok(semver_ge($overrides->{$name}, $min), "override for $name ($overrides->{$name}) is >= $min");
     }
+
+    my $dev_deps = $pkg->{devDependencies} || {};
+    ok(!exists $dev_deps->{'commitizen'}, 'commitizen removed from devDependencies to avoid vulnerable glob@7');
+    ok(!exists $dev_deps->{'cz-conventional-changelog'}, 'cz-conventional-changelog removed from devDependencies');
+    ok(exists $dev_deps->{'@commitlint/prompt-cli'}, 'devDependencies includes @commitlint/prompt-cli');
 };
 
 subtest 'package-lock.json resolves patched versions free of GHSA advisories' => sub {
@@ -83,10 +88,11 @@ subtest 'package-lock.json resolves patched versions free of GHSA advisories' =>
         'fast-uri'        => 0,
         'js-yaml'         => 0,
         'brace-expansion' => 0,
+        'glob'            => 0,
     );
 
     for my $pkg_key (sort keys %{$packages}) {
-        next unless $pkg_key =~ /(?:^|\/)(fast-uri|js-yaml|brace-expansion)$/;
+        next unless $pkg_key =~ /(?:^|\/)(fast-uri|js-yaml|brace-expansion|glob)$/;
         my $name = $1;
         my $ver  = $packages->{$pkg_key}{version};
         $checked{$name}++;
@@ -104,10 +110,20 @@ subtest 'package-lock.json resolves patched versions free of GHSA advisories' =>
                 : semver_ge($ver, '1.1.21');
             ok($is_safe, "$pkg_key version ($ver) is on a patched brace-expansion release");
         }
+        elsif ($name eq 'glob') {
+            ok(semver_ge($ver, '14.0.6'), "$pkg_key version ($ver) >= 14.0.6");
+        }
     }
 
+    my %min_required = (
+        'fast-uri'        => 1,
+        'js-yaml'         => 1,
+        'brace-expansion' => 0,
+        'glob'            => 0,
+    );
+
     for my $name (sort keys %checked) {
-        cmp_ok($checked{$name}, '>=', 1, "Found resolved $name package entry in package-lock.json");
+        cmp_ok($checked{$name}, '>=', $min_required{$name}, "Validated $name package entries in package-lock.json ($checked{$name}) >= $min_required{$name}");
     }
 };
 
@@ -118,6 +134,9 @@ subtest 'semver helper detects unpatched versions accurately' => sub {
     ok(!semver_ge('3.1.8', '3.1.9'),  '3.1.8 is flagged below 3.1.9');
     ok(!semver_ge('4.3.1', '4.3.2'),  'js-yaml 4.3.1 is flagged below 4.3.2');
     ok(!semver_ge('1.1.20','1.1.21'), 'brace-expansion 1.1.20 is flagged below 1.1.21');
+    ok(semver_ge('14.0.6', '14.0.6'), '14.0.6 meets minimum 14.0.6');
+    ok(!semver_ge('7.2.3', '14.0.6'), 'glob 7.2.3 is flagged below 14.0.6');
+    ok(!semver_ge('14.0.5','14.0.6'), 'glob 14.0.5 is flagged below 14.0.6');
 };
 
 done_testing();
