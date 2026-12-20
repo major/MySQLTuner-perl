@@ -8,7 +8,7 @@
     "test": "tests"
   },
   "scripts": {
-    "commit": "cz",
+    "commit": "commit",
     "lint:commit": "commitlint --from=HEAD~1",
     "test": "perl ./build/audit_tests.pl",
     "prepare": "husky"
@@ -28,9 +28,7 @@
   "devDependencies": {
     "@commitlint/cli": "21.2.3",
     "@commitlint/config-conventional": "21.2.3",
-    "@commitlint/cz-commitlint": "21.2.3",
-    "commitizen": "4.3.2",
-    "cz-conventional-changelog": "3.3.0",
+    "@commitlint/prompt-cli": "21.2.3",
     "husky": "9.1.7"
   },
   "overrides": {
