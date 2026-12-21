@@ -14,6 +14,11 @@ on:
       - "build/mkdocs_hooks.py"
       - "build/check_diataxis_docs.py"
       - "build/docs_htaccess"
+      - "build/BingSiteAuth.xml"
+      - "build/docs_robots.txt"
+      - "build/docs_sitemap.xml"
+      - "build/docs_llms.txt"
+      - "overrides/**"
       - ".github/workflows/docs-ci.yml"
       - ".github/workflows/docs-deploy.yml"
       - "tests/unit_mkdocs_diataxis.t"
@@ -191,14 +196,14 @@ jobs:
           fi
 
           if [ -n "$BOOTSTRAP_RELEASE" ]; then
-            mike deploy --branch docs-site --update-aliases "$BOOTSTRAP_RELEASE" latest
+            mike deploy --branch docs-site --alias-type=copy --update-aliases "$BOOTSTRAP_RELEASE" latest
             mike set-default --branch docs-site latest
           fi
 
           if [ -n "$DOC_ALIAS" ]; then
-            mike deploy --branch docs-site --update-aliases "$DOC_VERSION" "$DOC_ALIAS"
+            mike deploy --branch docs-site --alias-type=copy --update-aliases "$DOC_VERSION" "$DOC_ALIAS"
           else
-            mike deploy --branch docs-site --update-aliases "$DOC_VERSION"
+            mike deploy --branch docs-site --alias-type=copy --update-aliases "$DOC_VERSION"
           fi
 
           if [ "$SET_DEFAULT" = "true" ]; then
@@ -217,9 +222,17 @@ jobs:
           mkdir -p _site_deploy
           git archive docs-site | tar -x -C _site_deploy
           cp build/docs_htaccess _site_deploy/.htaccess
+          cp build/BingSiteAuth.xml _site_deploy/BingSiteAuth.xml
+          cp build/docs_robots.txt _site_deploy/robots.txt
+          cp build/docs_sitemap.xml _site_deploy/sitemap.xml
+          cp build/docs_llms.txt _site_deploy/llms.txt
           test -f _site_deploy/versions.json
           test -f _site_deploy/index.html
           test -f _site_deploy/.htaccess
+          test -f _site_deploy/BingSiteAuth.xml
+          test -f _site_deploy/robots.txt
+          test -f _site_deploy/sitemap.xml
+          test -f _site_deploy/llms.txt
 
       - name: Deploy documentation via SFTP to IONOS
         if: steps.check_creds.outputs.has_creds == 'true' && steps.resolve_version.outputs.dry_run != 'true'
@@ -232,7 +245,7 @@ jobs:
           sftp_only: true
           local_path: ./_site_deploy/
           remote_path: ${{ secrets.IONOS_REMOTE_PATH }}/
-          rsyncArgs: '--delete --exclude=.git --exclude=.github'
+          rsyncArgs: '--delete --exclude=.git --exclude=.github --exclude=BingSiteAuth.xml'
           sftpArgs: '-o ConnectTimeout=10'
 
       - name: Deploy .htaccess to IONOS

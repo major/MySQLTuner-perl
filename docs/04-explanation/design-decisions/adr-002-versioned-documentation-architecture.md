@@ -31,7 +31,7 @@ flowchart LR
 
 | Option | Genre Clarity | Release Versioning | Shared Hosting Compatibility (IONOS SFTP) | Verdict |
 | :--- | :--- | :--- | :--- | :--- |
-| Option A: 4-section `docs/` + MkDocs Material + `mike` (`alias_type: redirect`) | High (enforced by CI gates) | Native (`latest`, `vX.Y.Z`, `dev`) | High (pure static HTML/JS/CSS + `.htaccess`) | **Selected** |
+| Option A: 4-section `docs/` + MkDocs Material + `mike` (`alias_type: copy`) | High (enforced by CI gates) | Native (`latest`, `vX.Y.Z`, `dev`) | High (pure static HTML/JS/CSS + `.htaccess`) | **Selected** |
 | Option B: Legacy static PHP site with manual HTML updates | Low (mixed prose and snippets) | Manual directory copies | Requires PHP runtime and manual routing | Rejected |
 | Option C: MkDocs Material + `mike` with `alias_type: symlink` | High | Native | Low (SFTP deploys and Apache `FollowSymLinks` often fail on shared hosts) | Rejected |
 
@@ -49,8 +49,8 @@ Adopt **Option A**:
 3. **Hook Token Expansion**: Inject root artifacts dynamically at build time via
    `<!-- INCLUDE_SOURCE: ... -->`, `<!-- CURRENT_VERSION -->`, and
    `<!-- AUTO_RELEASES_TABLE -->`.
-4. **Versioned Hosting via `mike` Redirects**: Publish `vX.Y.Z` snapshots,
-   `latest`, and `dev` channels to `docs-site` using `alias_type: redirect` and
+4. **Versioned Hosting via `mike` Copy Aliases**: Publish `vX.Y.Z` snapshots,
+   `latest`, and `dev` channels to `docs-site` using `alias_type: copy` and
    `canonical_version: latest`, then deploy with `build/docs_htaccess` over
    SFTP.
 5. **Docs-as-Code CI Gates**: Enforce strict structure validation,

@@ -19,7 +19,7 @@ Before you start this procedure, make sure that these conditions apply:
 publish a version. Broken relative links or incorrect `mike` aliases break
 documentation navigation.
 
-**NOTE:** The `mkdocs.yml` file sets `mike` to `alias_type: redirect` for a
+**NOTE:** The `mkdocs.yml` file sets `mike` to `alias_type: copy` for a
 static Apache web server.
 
 ## Procedure

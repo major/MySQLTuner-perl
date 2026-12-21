@@ -7,7 +7,7 @@ MkDocs build.
 
 | Selector Alias | Target Scope | Redirect Behavior | Trigger Source |
 | :--- | :--- | :--- | :--- |
-| `latest` | Most recent tagged production release | Default canonical target (`alias_type: redirect`) | Published GitHub Release |
+| `latest` | Most recent tagged production release | Default canonical target (`alias_type: copy`) | Published GitHub Release |
 | `<X.Y.Z>` | Immutable snapshot for a specific release tag | Direct versioned path `/<X.Y.Z>/` | Published GitHub Release or `workflow_dispatch` |
 | `dev` | Unreleased `master` branch tip | Updated continuously on `master` docs changes | Push to `master` |
 

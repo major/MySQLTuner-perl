@@ -18,6 +18,7 @@ exclude_docs: |
 
 theme:
   name: material
+  custom_dir: overrides
   language: en
   logo: assets/images/mtlogo.png
   favicon: assets/images/mtlogo.png
@@ -55,7 +56,7 @@ extra:
 plugins:
   - search
   - mike:
-      alias_type: redirect
+      alias_type: copy
       canonical_version: latest
 
 hooks:

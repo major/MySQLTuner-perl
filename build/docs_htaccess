@@ -26,6 +26,14 @@ ErrorDocument 404 /latest/404.html
     RewriteCond %{HTTPS} !=on
     RewriteCond %{HTTP:X-Forwarded-Proto} !https [NC]
     RewriteRule ^ https://%{HTTP_HOST}%{REQUEST_URI} [R=301,L]
+
+    # Permanently redirect root / to canonical /latest/ without caching the redirect
+    RewriteRule ^$ /latest/ [R=301,L,E=ROOT_REDIRECT:1]
+</IfModule>
+
+<IfModule mod_setenvif.c>
+    # Mark dev and explicit versioned directories so /latest/ remains the sole indexable tree
+    SetEnvIf Request_URI "^/(?:dev|v?\d+\.\d+\.\d+)(?:/|$)" NOINDEX_DOC=1
 </IfModule>
 
 <IfModule mod_deflate.c>
@@ -38,6 +46,9 @@ ErrorDocument 404 /latest/404.html
     Header always set X-Frame-Options "SAMEORIGIN"
     Header always set Referrer-Policy "strict-origin-when-cross-origin"
     Header always set Permissions-Policy "geolocation=(), microphone=(), camera=()"
+    Header always set Cache-Control "no-cache, no-store, must-revalidate" env=ROOT_REDIRECT
+    Header always set Pragma "no-cache" env=ROOT_REDIRECT
+    Header always set X-Robots-Tag "noindex, follow" env=NOINDEX_DOC
 
     # Disable caching for mike version selector manifest and root redirect entry
     <Files "versions.json">

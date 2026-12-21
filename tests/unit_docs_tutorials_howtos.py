@@ -13,6 +13,7 @@ import sys
 import tempfile
 import unittest
 from pathlib import Path
+from unittest import mock
 
 try:
     import yaml
@@ -492,6 +493,68 @@ class TestDocsTutorialsAndHowTos(unittest.TestCase):
                     80,
                     f"MD013 line length > 80 ({len(ln)} chars) at {md_file}:{idx}: {ln}",
                 )
+
+
+class TestMkDocsHooks(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls) -> None:
+        build_dir = str(REPO_ROOT / "build")
+        if build_dir not in sys.path:
+            sys.path.insert(0, build_dir)
+        import mkdocs_hooks  # type: ignore[import-not-found]
+
+        cls.hooks = mkdocs_hooks
+
+    def test_resolve_cf_beacon_token_default(self) -> None:
+        env = os.environ.copy()
+        env.pop("CF_BEACON_TOKEN", None)
+        with mock.patch.dict(os.environ, env, clear=True):
+            self.assertEqual(
+                self.hooks._resolve_cf_beacon_token(),
+                "a3d57e237dbd4958b0d6b80129e00cf4",
+            )
+
+    def test_resolve_cf_beacon_token_valid_override(self) -> None:
+        custom_token = "0123456789abcdef0123456789abcdef"
+        with mock.patch.dict(os.environ, {"CF_BEACON_TOKEN": f"  {custom_token} \n"}):
+            self.assertEqual(self.hooks._resolve_cf_beacon_token(), custom_token)
+
+    def test_resolve_cf_beacon_token_empty_or_invalid_disables_beacon(self) -> None:
+        invalid_values = (
+            "",
+            "   ",
+            "short",
+            "0123456789abcdef0123456789abcdef0",
+            "A3D57E237DBD4958B0D6B80129E00CF4",
+            "z" * 32,
+            'a3d57e237dbd4958b0d6b80129e00cf4"}><script>',
+            "0123456789abcdef\n0123456789abcdef",
+        )
+        for bad_val in invalid_values:
+            with self.subTest(cf_beacon_token=bad_val):
+                with mock.patch.dict(os.environ, {"CF_BEACON_TOKEN": bad_val}):
+                    self.assertEqual(self.hooks._resolve_cf_beacon_token(), "")
+
+    def test_on_page_context_sets_cf_beacon_token(self) -> None:
+        cfg = {"docs_dir": str(DOCS_DIR), "site_name": "MySQLTuner Documentation"}
+
+        env = os.environ.copy()
+        env.pop("CF_BEACON_TOKEN", None)
+        with mock.patch.dict(os.environ, env, clear=True):
+            ctx_default: dict[str, object] = {}
+            self.hooks.on_page_context(ctx_default, None, cfg, None)
+            self.assertEqual(ctx_default["cf_beacon_token"], "a3d57e237dbd4958b0d6b80129e00cf4")
+
+        custom_token = "fedcba9876543210fedcba9876543210"
+        with mock.patch.dict(os.environ, {"CF_BEACON_TOKEN": custom_token}):
+            ctx_override: dict[str, object] = {}
+            self.hooks.on_page_context(ctx_override, None, cfg, None)
+            self.assertEqual(ctx_override["cf_beacon_token"], custom_token)
+
+        with mock.patch.dict(os.environ, {"CF_BEACON_TOKEN": ""}):
+            ctx_disabled: dict[str, object] = {}
+            self.hooks.on_page_context(ctx_disabled, None, cfg, None)
+            self.assertEqual(ctx_disabled["cf_beacon_token"], "")
 
 
 if __name__ == "__main__":
