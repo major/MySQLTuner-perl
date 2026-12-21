@@ -67,7 +67,7 @@ jobs:
           git add ./examples/github/result/mariadb/${{ matrix.MARIADB_VERSION }}/* || true
 
       - name: Run the Action Commit
-        uses: devops-infra/action-commit-push@b7477769b20d4ee5ce9a0ed850a2a93f4725aef3 # master
+        uses: devops-infra/action-commit-push@671c4cdd27d56d04763db570a74f8b5c86cbe919 # master
         with:
           github_token: "${{ secrets.GITHUB_TOKEN }}"
           add_timestamp: true
