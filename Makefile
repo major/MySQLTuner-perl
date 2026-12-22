@@ -3,7 +3,7 @@ UPDATE_SUB_VERSION=$(shell echo $(VERSION) | awk -F. '{ print $$1"."$$2"."$$3+1 
 UPDATE_MINOR_VERSION=$(shell echo $(VERSION) | awk -F. '{ print $$1"."$$2+1".0" }')
 UPDATE_MAJOR_VERSION=$(shell echo $(VERSION) | awk -F. '{ print $$1+1".0.0" }')
 
-.PHONY: all help generate_usage generate_release_notes check_release_notes sync_changelog generate_cve generate_features tidy check-tidy installdep_debian increment_sub_version increment_minor_version increment_major_version push pull vendor_setup test test-all test-container test-it unit-tests unit-tests-debug clean clean_examples validate_release docker_build docker_slim docker_push test-e2e test-mcp-e2e test-triage issue-triage issue-triage-offline issue-triage-major issue-triage-major-offline sync-major-issues sync_versions check_versions sync_translations check_translations docs-install docs-check docs-build docs-serve
+.PHONY: all help generate_usage generate_release_notes check_release_notes sync_changelog sync_master generate_cve generate_features tidy check-tidy installdep_debian increment_sub_version increment_minor_version increment_major_version push pull vendor_setup test test-all test-container test-it unit-tests unit-tests-debug clean clean_examples validate_release docker_build docker_slim docker_push test-e2e test-mcp-e2e test-triage issue-triage issue-triage-offline issue-triage-major issue-triage-major-offline sync-major-issues sync_versions check_versions sync_translations check_translations docs-install docs-check docs-build docs-serve
 
 all: generate_cve generate_features generate_usage tidy increment_sub_version 
 
@@ -14,6 +14,7 @@ help:
 	@echo "  generate_release_notes: Regenerate releases/v[VERSION].md notes file"
 	@echo "  check_release_notes: Validate Changelog ordering and release notes drift"
 	@echo "  sync_changelog:    Sort current Changelog block by (priority, scope, description)"
+	@echo "  sync_master:       Preview post-release fork master sync against upstream/master (--dry-run)"
 	@echo "  generate_cve:      Generate vulnerabilities.csv"
 	@echo "  generate_features: Generate FEATURES.md"
 	@echo "  tidy:              Tidy mysqltuner.pl"
@@ -55,7 +56,13 @@ help:
 
 
 installdep_debian: setup_commits
-	sudo apt install -y cpanminus libfile-util-perl libpod-markdown-perl libwww-mechanize-gzip-perl perltidy dos2unix
+	sudo apt install -y cpanminus libfile-util-perl libpod-markdown-perl libwww-mechanize-gzip-perl dos2unix
+	@test -f PERLTIDY_VERSION || { echo "ERROR: PERLTIDY_VERSION file is missing."; exit 1; }
+	@expected=$$(tr -d '[:space:]' < PERLTIDY_VERSION); \
+	if ! sudo apt install -y "perltidy=$${expected}-*"; then \
+		echo "apt package perltidy=$${expected}-* unavailable; installing Perl::Tidy@$${expected} via cpanm..."; \
+		sudo cpanm --notest "Perl::Tidy@$${expected}"; \
+	fi
 	curl -sL https://raw.githubusercontent.com/slimtoolkit/slim/master/scripts/install-slim.sh | sudo -E bash -
 
 setup_commits:
@@ -63,15 +70,31 @@ setup_commits:
 	npm install
 
 tidy:
+	@command -v perltidy >/dev/null 2>&1 || { echo "ERROR: perltidy is not installed. Run: make installdep_debian"; exit 1; }
+	@test -f PERLTIDY_VERSION || { echo "ERROR: PERLTIDY_VERSION file is missing."; exit 1; }
+	@expected=$$(tr -d '[:space:]' < PERLTIDY_VERSION); \
+	actual=$$(perltidy --version | perl -ne '$$v = $$1 if !defined $$v && /\bv(\d{8}(?:\.\d+)?)\b/; END { print "$$v\n" if defined $$v }'); \
+	if [ "$$actual" != "$$expected" ]; then \
+		echo "ERROR: perltidy version mismatch: found '$${actual:-unknown}', expected '$$expected' (from PERLTIDY_VERSION). Run: make installdep_debian"; \
+		exit 1; \
+	fi
 	dos2unix ./mysqltuner.pl
 	perltidy -npro -b ./mysqltuner.pl
+	rm -f ./mysqltuner.pl.bak
 	git add ./mysqltuner.pl
 	git commit -m "style: tidy mysqltuner.pl" || echo "No changes to commit"
 
 check-tidy:
 	@command -v perltidy >/dev/null 2>&1 || { echo "ERROR: perltidy is not installed. Run: make installdep_debian"; exit 1; }
+	@test -f PERLTIDY_VERSION || { echo "ERROR: PERLTIDY_VERSION file is missing."; exit 1; }
+	@expected=$$(tr -d '[:space:]' < PERLTIDY_VERSION); \
+	actual=$$(perltidy --version | perl -ne '$$v = $$1 if !defined $$v && /\bv(\d{8}(?:\.\d+)?)\b/; END { print "$$v\n" if defined $$v }'); \
+	if [ "$$actual" != "$$expected" ]; then \
+		echo "ERROR: perltidy version mismatch: found '$${actual:-unknown}', expected '$$expected' (from PERLTIDY_VERSION). Run: make installdep_debian"; \
+		exit 1; \
+	fi
 	@tmp=$$(mktemp) && trap 'rm -f "$$tmp"' EXIT && perltidy -npro -st -se mysqltuner.pl > "$$tmp" && diff -q "$$tmp" mysqltuner.pl >/dev/null || { echo "ERROR: mysqltuner.pl is not tidy. Run: make tidy"; exit 1; }
-	@echo "[OK] mysqltuner.pl is tidy."
+	@echo "[OK] mysqltuner.pl is tidy (perltidy v$$(tr -d '[:space:]' < PERLTIDY_VERSION))."
 
 generate_usage:
 	@echo "[$$(date '+%Y-%m-%d %H:%M:%S')] [MAKE] Starting generate_usage..." >> execution.log
@@ -143,6 +166,9 @@ generate_release_notes:
 
 sync_changelog:
 	perl ./build/release_gen.pl --sync-changelog
+
+sync_master:
+	perl ./build/sync_master_post_release.pl --dry-run
 
 check_release_notes:
 	perl ./build/check_changelog_gate.pl

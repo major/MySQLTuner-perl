@@ -266,7 +266,7 @@ subtest 'CHALLENGE 1.3: Process List Daemon & Kernel Filtering Adversarial Harne
     no warnings 'redefine';
     local *main::execute_system_command = sub {
         my ($cmd) = @_;
-        return @adversarial_ps_output if $cmd =~ /ps eaxo/;
+        return @adversarial_ps_output if $cmd =~ /ps e?axo/;
         return ();
     };
 

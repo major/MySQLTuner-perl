@@ -69,7 +69,7 @@ subtest 'Issue 3: get_other_process_memory returns 0 when $opt{noprocess} is act
     no warnings 'redefine';
     local *main::execute_system_command = sub {
         my ($cmd) = @_;
-        $exec_called++ if $cmd =~ /ps eaxo/;
+        $exec_called++ if $cmd =~ /ps e?axo/;
         return (
             "  PID   RSS %CPU COMMAND",
             " 5678  2048  1.2 nginx"
@@ -107,7 +107,7 @@ subtest 'Issue 3: Process filtering excludes mariadbd and garbd' => sub {
     no warnings 'redefine';
     local *main::execute_system_command = sub {
         my ($cmd) = @_;
-        return @mock_procs if $cmd =~ /ps eaxo/;
+        return @mock_procs if $cmd =~ /ps e?axo/;
         return ();
     };
     local *main::dump_into_file = sub {

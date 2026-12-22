@@ -1,5 +1,16 @@
 #!/bin/sh
 
+# Guard against active rebase, merge, cherry-pick, or revert operations
+GIT_DIR=$(git rev-parse --git-dir 2>/dev/null || echo ".git")
+if [ -d "$GIT_DIR/rebase-merge" ] || \
+   [ -d "$GIT_DIR/rebase-apply" ] || \
+   [ -f "$GIT_DIR/MERGE_HEAD" ] || \
+   [ -f "$GIT_DIR/CHERRY_PICK_HEAD" ] || \
+   [ -f "$GIT_DIR/REVERT_HEAD" ]; then
+  echo "Husky [post-commit]: Active rebase/merge operation detected; skipping auto-regeneration."
+  exit 0
+fi
+
 # Check if mysqltuner.pl was modified in the latest commit
 if git diff-tree -r --name-only --no-commit-id HEAD | grep -q "^mysqltuner.pl$"; then
   echo "Husky [post-commit]: mysqltuner.pl was modified. Triggering USAGE.md regeneration..."

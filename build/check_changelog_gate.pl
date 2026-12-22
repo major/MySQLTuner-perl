@@ -106,8 +106,8 @@ foreach my $entry (@current_entries) {
     $last_priority = $prio;
     $prev_parsed   = $curr_parsed;
 
-    # Check for issue reference
-    unless ( $entry->{desc} =~ /\(#\d+\)/ ) {
+    # Check for issue reference (single '(#1234)' or comma-separated '(#107, #109)')
+    unless ( $entry->{desc} =~ /\(#\d+(?:\s*,\s*#\d+)*\)/ ) {
         print STDERR "  [WARN] Changelog:$entry->{line} -> Missing issue reference '(#1234)' in: $entry->{desc}\n";
     }
 }

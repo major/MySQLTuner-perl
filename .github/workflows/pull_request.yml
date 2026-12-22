@@ -190,3 +190,13 @@ jobs:
       - name: Run Issue Triage unit tests
         run: |
           make test-triage
+
+      - name: Verify pinned perltidy formatting
+        run: |
+          expected=$(tr -d '[:space:]' < PERLTIDY_VERSION)
+          sudo apt-get update
+          if ! sudo apt-get install -y "perltidy=${expected}-*"; then
+            sudo apt-get install -y cpanminus
+            sudo cpanm --notest "Perl::Tidy@${expected}"
+          fi
+          make check-tidy
