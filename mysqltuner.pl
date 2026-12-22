@@ -4006,7 +4006,7 @@ sub mysql_cloud_discovery {
     }
 
     # 2. GCP Detection (Cloud SQL)
-    elsif ( ( $myvar{'version_comment'} // '' ) =~ /Google/i
+    elsif (( $myvar{'version_comment'} // '' ) =~ /Google/i
         || defined $myvar{'cloudsql_instance_id'}
         || ( $myvar{'socket'} // '' ) =~ m{/cloudsql/} )
     {
@@ -4629,7 +4629,8 @@ sub execute_system_command {
         $full_cmd = "$container_prefix '$escaped'";
     }
 
-    debugprint "Executing system command: $full_cmd";
+    debugprint "Executing system command: "
+      . _redact_cli_credentials($full_cmd);
     my $exec_cmd = ( $command =~ /2\s*>/ ) ? $full_cmd : "$full_cmd 2>&1";
     my @output   = `$exec_cmd`;
 
@@ -6177,7 +6178,7 @@ sub log_file_recommendations {
     }
 
     # Try to find logs from docker/podman if file doesn't exist locally
-    elsif ( !-f "$myvar{'log_error'}"
+    elsif (!-f "$myvar{'log_error'}"
         && $myvar{'log_error'} !~ /^(docker|podman|kubectl|systemd):/
         && !is_docker() )
     {
@@ -6598,7 +6599,7 @@ sub get_other_process_memory {
     return 0 if $is_win;                        #Windows cmd cannot provide this
     return $cached_other_process_memory if defined $cached_other_process_memory;
 
-    my @procs         = execute_system_command('ps eaxo pid,rss,pcpu,command');
+    my @procs         = execute_system_command('ps axo pid,rss,pcpu,command');
     my $totalMemOther = 0;
     my @csv_rows      = ("PID,Command,Memory_Bytes,CPU_Pct");
 
@@ -6620,6 +6621,7 @@ sub get_other_process_memory {
         my $bytes = $rss * 1024;
         $totalMemOther += $bytes;
 
+        $command = _redact_cli_credentials($command);
         push @csv_rows, "$pid,$command,$bytes,$pcpu";
     }
 
@@ -8830,9 +8832,11 @@ sub check_storage_engines {
     }
 
     # If the storage engine isn't being used, recommend it to be disabled
-    if (  !defined $enginestats{'InnoDB'}
+    if (   scalar( keys %enginestats ) > 0
+        && !defined $enginestats{'InnoDB'}
         && defined $myvar{'have_innodb'}
-        && $myvar{'have_innodb'} eq "YES" )
+        && $myvar{'have_innodb'} eq "YES"
+        && !( !is_mariadb() && mysql_version_ge(8) ) )
     {
         badprint "InnoDB is enabled, but isn't being used";
         push( @generalrec,
@@ -12588,7 +12592,7 @@ sub mariadb_xtradb {
     infoprint "XtraDB is enabled.";
     infoprint "Note that MariaDB 10.2 makes use of InnoDB, not XtraDB."
 
-    # Not implemented
+      # Not implemented
 }
 
 # Recommendations for RocksDB
@@ -13987,7 +13991,8 @@ sub mysql_innodb {
         if ( defined $mystat{'Innodb_buffer_pool_pages_free'} ) {
             infoprint " +-- InnoDB Buffer Free: "
               . hr_bytes(
-                $mystat{'Innodb_buffer_pool_pages_free'} * $bp_page_size ) . "";
+                $mystat{'Innodb_buffer_pool_pages_free'} * $bp_page_size )
+              . "";
         }
         if ( defined $mystat{'Innodb_buffer_pool_pages_total'} ) {
             my $bp_pages_free = $mystat{'Innodb_buffer_pool_pages_free'} // 0;
@@ -14330,7 +14335,7 @@ sub mysql_innodb {
         infoprint
 "innodb_buffer_pool_chunk_size is set to 'autosize' (0) in MariaDB >= 10.8. Skipping chunk size checks.";
     }
-    elsif ( !defined( $myvar{'innodb_buffer_pool_chunk_size'} )
+    elsif (!defined( $myvar{'innodb_buffer_pool_chunk_size'} )
         || $myvar{'innodb_buffer_pool_chunk_size'} == 0
         || !defined( $myvar{'innodb_buffer_pool_size'} )
         || $myvar{'innodb_buffer_pool_size'} == 0
@@ -14426,7 +14431,7 @@ sub mysql_innodb {
         infoprint
 "InnoDB Write Log efficiency: metrics are not reliable (writes > write requests)";
     }
-    elsif ( defined $mycalc{'pct_write_efficiency'}
+    elsif (defined $mycalc{'pct_write_efficiency'}
         && $mycalc{'pct_write_efficiency'} < 90
         && defined $mystat{'Innodb_log_waits'}
         && $mystat{'Innodb_log_waits'} > 0 )
@@ -14519,11 +14524,14 @@ sub mysql_innodb {
         }
     }
 
-    if ( defined $mycalc{'innodb_active_transactions'} ) {
+    if ( defined $mycalc{'innodb_active_transactions'}
+        && $mycalc{'innodb_active_transactions'} =~ /^\d+$/ )
+    {
         infoprint "Active InnoDB Transactions: "
           . $mycalc{'innodb_active_transactions'};
     }
-    if ( defined $mycalc{'innodb_longest_transaction_duration'}
+    if (   defined $mycalc{'innodb_longest_transaction_duration'}
+        && $mycalc{'innodb_longest_transaction_duration'} =~ /^\d+$/
         && $mycalc{'innodb_longest_transaction_duration'} > 0 )
     {
         infoprint "Longest InnoDB Transaction Duration: "
@@ -16468,6 +16476,21 @@ sub _to_yaml {
     return $output;
 }
 
+sub _redact_cli_credentials {
+    my ($str) = @_;
+    return $str unless defined $str;
+    my $out = $str;
+    $out =~ s/(^|\s)-p'\\''(?:(?!'\\'').)*'\\''/$1-p'[REDACTED]'/g;
+    $out =~ s/(^|\s)-p'(?:[^']|'\\'')*'/$1-p'[REDACTED]'/g;
+    $out =~ s/(^|\s)-p"(?:\\.|[^"])*"/$1-p"[REDACTED]"/g;
+    $out =~ s/(^|\s)-p(?!'\[REDACTED\]'|"\[REDACTED\]")\S+/$1-p[REDACTED]/g;
+    $out =~
+s/(^|\s)(--(?:password|pass))(=|\s+)(?:'\\''(?:(?!'\\'').)*'\\''|'(?:[^']|'\\'')*'|"(?:\\.|[^"])*"|\S+)/$1$2$3\[REDACTED]/g;
+    $out =~
+s/(^|\s)(MYSQL_PWD=)(?:'(?:[^']|'\\'')*'|"(?:\\.|[^"])*"|\S+)/$1$2\[REDACTED]/g;
+    return $out;
+}
+
 sub _sanitized_result_for_export {
     my $orig = shift;
     my %copy = %$orig;
@@ -16487,10 +16510,8 @@ sub _sanitized_result_for_export {
     if ( ref $copy{'MySQL Client'} eq 'HASH' ) {
         my %mc_copy = %{ $copy{'MySQL Client'} };
         if ( defined $mc_copy{'Authentication Info'} ) {
-            my $auth = $mc_copy{'Authentication Info'};
-            $auth =~ s/-p'[^']*'/-p'[REDACTED]'/g;
-            $auth =~ s/-p(?!'\[REDACTED\]')\S+/-p[REDACTED]/g;
-            $mc_copy{'Authentication Info'} = $auth;
+            $mc_copy{'Authentication Info'} =
+              _redact_cli_credentials( $mc_copy{'Authentication Info'} );
         }
         $copy{'MySQL Client'} = \%mc_copy;
     }
@@ -17423,7 +17444,11 @@ HTML
 }
 
 sub _render_html_report_document {
-    my ($ctx)                  = @_;
+    my ($ctx) = @_;
+    my $safe_mysqllogin = _redact_cli_credentials( $mysqllogin // '' );
+    $safe_mysqllogin =~ s/&/&amp;/g;
+    $safe_mysqllogin =~ s/</&lt;/g;
+    $safe_mysqllogin =~ s/>/&gt;/g;
     my $score                  = $ctx->{'score'};
     my $details                = $ctx->{'details'};
     my $perf_score             = $ctx->{'perf_score'};
@@ -18330,7 +18355,7 @@ sub _render_html_report_document {
                 <div class="text-xs font-mono space-y-2">
                     <div class="flex justify-between border-b border-slate-800/40 py-1.5">
                         <span class="text-slate-500">MySQL User Logged In</span>
-                        <span class="text-slate-300">$mysqllogin</span>
+                        <span class="text-slate-300">$safe_mysqllogin</span>
                     </div>
                     <div class="flex justify-between border-b border-slate-800/40 py-1.5">
                         <span class="text-slate-500">Local MySQL Client Command</span>
@@ -18887,8 +18912,7 @@ sub _dump_structured_export {
 
         my $json = JSON::PP->new->allow_nonref->canonical;
         my $payload =
-          $json->utf8(1)
-          ->pretty( ( $opt{'prettyjson'} ? 1 : 0 ) )
+          $json->utf8(1)->pretty( ( $opt{'prettyjson'} ? 1 : 0 ) )
           ->encode($sanitized_res);
         print $payload unless ( $opt{'silent'} );
         _write_outputfile_payload($payload);
@@ -19349,8 +19373,10 @@ if ( !caller ) {
     validate_tuner_version;    # Check latest version
     cloud_setup;
     mysql_setup;               # Gotta login first
-    debugprint "MySQL FINAL Client : $mysqlcmd $mysqllogin";
-    debugprint "MySQL Admin FINAL Client : $mysqladmincmd $mysqllogin";
+    debugprint "MySQL FINAL Client : $mysqlcmd "
+      . _redact_cli_credentials($mysqllogin);
+    debugprint "MySQL Admin FINAL Client : $mysqladmincmd "
+      . _redact_cli_credentials($mysqllogin);
 
     os_setup;                      # Set up some OS variables
     get_all_vars;                  # Toss variables/status into hashes

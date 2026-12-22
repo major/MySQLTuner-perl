@@ -498,6 +498,16 @@ sub generate_version_note {
         $filename = File::Spec->catfile( $RELEASES_DIR, "v$version.md" );
     }
 
+    if ( -f $filename ) {
+        if ( open my $efh, '<', $filename ) {
+            my $existing = do { local $/; <$efh> };
+            close $efh;
+            if ( defined $existing && $existing =~ /(<!-- E2E-MATRIX-START -->.*?<!-- E2E-MATRIX-END -->)/s ) {
+                $content .= "\n$1\n";
+            }
+        }
+    }
+
     open my $fh, '>', $filename or die "Cannot open $filename for writing: $!";
     print $fh $content;
     close $fh;
@@ -508,6 +518,7 @@ sub _normalize_release_note_for_check {
     my ($txt) = @_;
     $txt //= '';
     $txt =~ s/\r\n/\n/g;
+    $txt =~ s/\n*<!-- E2E-MATRIX-START -->.*?<!-- E2E-MATRIX-END -->\s*/\n/gs;
     $txt =~ s/(^## 🛠️ Internal Commit History\s*\n).*?(?=^## ⚙️ Technical Evolutions\b)/$1<COMMIT_HISTORY>\n\n/ms;
     return $txt;
 }

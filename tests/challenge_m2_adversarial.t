@@ -83,7 +83,7 @@ subtest 'Challenge 1: Process telemetry, daemon paths, caching, and malformed ps
     no warnings 'redefine';
     local *main::execute_system_command = sub {
         my ($cmd) = @_;
-        $exec_count++ if $cmd =~ /ps eaxo/;
+        $exec_count++ if $cmd =~ /ps e?axo/;
         return @adversarial_ps;
     };
 

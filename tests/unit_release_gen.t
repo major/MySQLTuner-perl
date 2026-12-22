@@ -13,7 +13,7 @@ use File::Temp qw(tempfile tempdir);
 use File::Copy qw(copy);
 use Cwd qw(getcwd);
 
-plan tests => 7;
+plan tests => 8;
 
 my ( $rfh_temp, $temp_release ) = tempfile( CLEANUP => 1 );
 close $rfh_temp;
@@ -335,6 +335,45 @@ subtest 'Release Notes Drift Check (--check) & --sync-changelog' => sub {
         }
         chdir($saved_cwd) or die "Cannot restore cwd $saved_cwd: $!";
     }
+};
+
+# --- Subtest 8: Preserve E2E Verification Matrix Appendix ---
+subtest 'Preserve E2E Verification Matrix Appendix' => sub {
+    plan tests => 4;
+
+    my $script = File::Spec->catfile( $FindBin::Bin, '..', 'build', 'release_gen.pl' );
+    my ( $mfh, $matrix_file ) = tempfile( CLEANUP => 1 );
+    close $mfh;
+
+    `$^X "$script" --output "$matrix_file" 2>&1`;
+    is( $? >> 8, 0, 'initial release_gen.pl generation exits 0' );
+
+    my $matrix_block = join(
+        "\n",
+        '<!-- E2E-MATRIX-START -->',
+        '### 🧪 Multi-Engine E2E Verification Matrix (7 Official Engines)',
+        '',
+        '| Engine | Version | Status |',
+        '| :--- | :--- | :---: |',
+        '| `mysql:8.4` | `8.4.13` | PASS |',
+        '<!-- E2E-MATRIX-END -->',
+    );
+
+    open my $afh, '>>', $matrix_file or die "Cannot append to $matrix_file: $!";
+    print {$afh} "\n$matrix_block\n";
+    close $afh;
+
+    my $regen_out = `$^X "$script" --output "$matrix_file" 2>&1`;
+    is( $? >> 8, 0, 'regeneration over file with E2E matrix exits 0' ) or diag($regen_out);
+
+    open my $rfh, '<', $matrix_file or die "Cannot read $matrix_file: $!";
+    my $after = do { local $/; <$rfh> };
+    close $rfh;
+
+    like( $after, qr/\Q$matrix_block\E/, 'E2E matrix block is preserved verbatim after regeneration' );
+
+    my $chk_out = `$^X "$script" --check --output "$matrix_file" 2>&1`;
+    is( $? >> 8, 0, 'release_gen.pl --check ignores preserved E2E matrix appendix' ) or diag($chk_out);
 };
 
 done_testing();

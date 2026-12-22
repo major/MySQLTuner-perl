@@ -19,13 +19,25 @@ jobs:
       - name: Install Dependencies
         run: |
           sudo apt-get update
-          sudo apt-get install -y libpod-markdown-perl libtemplate-perl perltidy dos2unix libwww-perl
+          sudo apt-get install -y libpod-markdown-perl libtemplate-perl dos2unix libwww-perl cpanminus
+          expected=$(tr -d '[:space:]' < PERLTIDY_VERSION)
+          if ! sudo apt-get install -y "perltidy=${expected}-*"; then
+            sudo cpanm --notest "Perl::Tidy@${expected}"
+          fi
 
       - name: Generate USAGE.md
         run: pod2markdown mysqltuner.pl > USAGE.md
 
       - name: Tidy mysqltuner.pl
-        run: perltidy -b mysqltuner.pl
+        run: |
+          expected=$(tr -d '[:space:]' < PERLTIDY_VERSION)
+          actual=$(perltidy --version | perl -ne '$v = $1 if !defined $v && /\bv(\d{8}(?:\.\d+)?)\b/; END { print "$v\n" if defined $v }')
+          if [ "$actual" != "$expected" ]; then
+            echo "ERROR: perltidy version mismatch: found '${actual:-unknown}', expected '$expected' (from PERLTIDY_VERSION)"
+            exit 1
+          fi
+          perltidy -npro -b mysqltuner.pl
+          rm -f mysqltuner.pl.bak
 
       - name: Update CVE List
         run: perl build/updateCVElist.pl

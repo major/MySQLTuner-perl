@@ -493,4 +493,52 @@ subtest 'analyze_mt_output.pl accepts Audit Snapshot Summary and report_client_e
     ok( grep( { /TLS negotiation failed.*disable-ssl-verify-server-cert/ } @captured_info ), 'report_client_error preserves TLS negotiation hint' );
 };
 
+subtest 'analyze_mt_output.pl distinguishes DB deprecation advice from Perl warnings' => sub {
+    plan tests => 4;
+
+    my $tmpdir = tempdir( CLEANUP => 1 );
+
+    # 1. MyISAM deprecation advice must NOT trigger Perl Warnings error
+    my $myisam_out = File::Spec->catfile( $tmpdir, 'myisam_report.txt' );
+    open my $fh1, '>', $myisam_out or die $!;
+    print {$fh1} join(
+        "\n",
+        "-------- Audit Snapshot Summary --------------------------------------------------------------------",
+        "-------- Storage Engine Statistics -----------------------------------------------------------------",
+        "-------- Performance Metrics -----------------------------------------------------------------------",
+        "-------- Security Recommendations ------------------------------------------------------------------",
+        "    MyISAM engine is deprecated, consider migrating to InnoDB",
+        ("ℹ  sample diagnostic line") x 12,
+        "✔  Terminated successfully",
+        ""
+    );
+    close $fh1;
+
+    my $res1 = qx(perl "$analyzer" --json "$myisam_out" 2>&1);
+    my $rc1  = $? >> 8;
+    is( $rc1, 0, 'analyze_mt_output.pl returns RC=0 for MyISAM deprecation advice' ) or diag($res1);
+    like( $res1, qr/"verdict"\s*:\s*"PASS"/, 'MyISAM deprecation advice report verdict is PASS' );
+
+    # 2. Real Perl deprecation warning with file/line location MUST still fail
+    my $perl_warn_out = File::Spec->catfile( $tmpdir, 'perl_warn_report.txt' );
+    open my $fh2, '>', $perl_warn_out or die $!;
+    print {$fh2} join(
+        "\n",
+        "-------- Audit Snapshot Summary --------------------------------------------------------------------",
+        "-------- Storage Engine Statistics -----------------------------------------------------------------",
+        "-------- Performance Metrics -----------------------------------------------------------------------",
+        "-------- Security Recommendations ------------------------------------------------------------------",
+        "Use of deprecated syntax at mysqltuner.pl line 1234.",
+        ("ℹ  sample diagnostic line") x 12,
+        "✔  Terminated successfully",
+        ""
+    );
+    close $fh2;
+
+    my $res2 = qx(perl "$analyzer" --json "$perl_warn_out" 2>&1);
+    my $rc2  = $? >> 8;
+    is( $rc2, 2, 'analyze_mt_output.pl still returns RC=2 for Perl deprecation warning with location' ) or diag($res2);
+    like( $res2, qr/Perl Warnings/, 'Perl deprecation warning is classified under Perl Warnings' );
+};
+
 done_testing();

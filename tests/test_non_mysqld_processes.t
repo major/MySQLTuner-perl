@@ -31,7 +31,7 @@ my @mocked_procs = (
     no warnings 'redefine';
     *main::execute_system_command = sub {
         my ($cmd) = @_;
-        if ($cmd =~ /ps eaxo/) {
+        if ($cmd =~ /ps e?axo/) {
             return @mocked_procs;
         }
         return ();
