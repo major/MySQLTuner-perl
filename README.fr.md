@@ -7,7 +7,7 @@
 [![État du projet](https://opensource.box.com/badges/active.svg)](https://opensource.box.com/badges)
 [![Dernière version GitHub](https://img.shields.io/github/v/release/jmrenouard/MySQLTuner-perl?style=flat-square&logo=github)](https://github.com/jmrenouard/MySQLTuner-perl/releases/latest)
 [![Version de l'image Docker](https://img.shields.io/docker/v/jmrenouard/mysqltuner?sort=semver&style=flat-square&logo=docker&logoColor=white)](https://hub.docker.com/r/jmrenouard/mysqltuner)
-[![Version MySQLTuner](https://img.shields.io/badge/version-2.9.4-blue.svg)](https://github.com/major/MySQLTuner-perl/releases/tag/v2.9.4)
+[![Version MySQLTuner](https://img.shields.io/badge/version-2.9.5-blue.svg)](https://github.com/major/MySQLTuner-perl/releases/tag/v2.9.5)
 [![État des tests](https://github.com/major/MySQLTuner-perl/actions/workflows/pull_request.yml/badge.svg)](https://github.com/major/MySQLTuner-perl/actions)
 [![Temps moyen de résolution d'un problème](https://isitmaintained.com/badge/resolution/major/MySQLTuner-perl.svg)](https://isitmaintained.com/project/major/MySQLTuner-perl "Temps moyen de résolution d'un problème")
 [![Pourcentage de problèmes ouverts](https://isitmaintained.com/badge/open/major/MySQLTuner-perl.svg)](https://isitmaintained.com/project/major/MySQLTuner-perl "Pourcentage de problèmes encore ouverts")
@@ -15,7 +15,7 @@
 
 **MySQLTuner** est un script écrit en Perl qui vous permet d'examiner rapidement une installation MySQL et de faire des ajustements pour augmenter les performances et la stabilité. Les variables de configuration actuelles et les données d'état sont récupérées et présentées dans un bref format avec quelques suggestions de performances de base.
 
-**MySQLTuner** prend en charge environ 900+ indicateurs, KPI et recommandations (y compris le score de santé pondéré, la planification prédictive des capacités et l'audit SSL/TLS) pour MySQL/MariaDB/Percona Server dans cette dernière version.
+**MySQLTuner** prend en charge environ 1 100+ indicateurs, KPI et recommandations (y compris le score de santé pondéré, la planification prédictive des capacités et l'audit SSL/TLS) pour MySQL/MariaDB/Percona Server dans cette dernière version.
 
 **MySQLTuner** est activement maintenu et prend en charge de nombreuses configurations telles que [Galera Cluster](https://galeracluster.com/), [TokuDB](https://www.percona.com/software/mysql-database/percona-tokudb), [Schéma de performance](https://github.com/mysql/mysql-sys), les métriques du système d'exploitation Linux, [InnoDB](https://dev.mysql.com/doc/refman/5.7/en/innodb-storage-engine.html), [MyISAM](https://dev.mysql.com/doc/refman/5.7/en/myisam-storage-engine.html), [Aria](https://mariadb.com/docs/server/server-usage/storage-engines/aria/aria-storage-engine), ...
 
@@ -135,8 +135,8 @@ Pour la documentation technique complète, consultez le [Guide d'Intégration IA
 
 2. **Serveur Model Context Protocol (MCP)** :
    Un microservice léger ([build/mcp_server.py](build/mcp_server.py) et [Dockerfile.mcp](Dockerfile.mcp)) communiquant via l'entrée/sortie standard (stdio) en JSON-RPC 2.0.
-   - **Ressources** : `mysqltuner://reports/latest.json`, `mysqltuner://reports/latest.html`, `mysqltuner://indicators/summary.json`
-   - **Outils** : `get_latest_audit`, `run_audit`, `apply_recommendation`, `rollback_recommendation`
+   - **Ressources** : `mysqltuner://reports/latest.json`, `mysqltuner://reports/latest.html`
+   - **Outils** : `get_latest_audit`, `run_audit`, `analyze_buffer_pool`, `diagnose_replication_lag`, `detect_fragmented_tables`, `apply_recommendation`, `rollback_recommendation`
    ```bash
    docker run -d \
      --name mysqltuner-mcp \
@@ -185,13 +185,13 @@ Pour exécuter MySQLTuner avec toutes les fonctionnalités, les privilèges suiv
 **MySQL 8.0+**:
 
 ```sql
-GRANT SELECT, PROCESS, SHOW DATABASES, EXECUTE, REPLICATION REPLICA, REPLICATION CLIENT, SHOW VIEW ON *.* TO 'mysqltuner'@'localhost';
+GRANT SELECT, PROCESS, SHOW DATABASES, EXECUTE, REPLICATION SLAVE, REPLICATION CLIENT, SHOW VIEW ON *.* TO 'mysqltuner'@'localhost';
 ```
 
 **MariaDB 10.5+**:
 
 ```sql
-GRANT SELECT, PROCESS, SHOW DATABASES, EXECUTE, BINLOG MONITOR, SHOW VIEW, REPLICATION SOURCE ADMIN, REPLICA MONITOR ON *.* TO 'mysqltuner'@'localhost';
+GRANT SELECT, PROCESS, SHOW DATABASES, EXECUTE, BINLOG MONITOR, SHOW VIEW, REPLICATION MASTER ADMIN, REPLICA MONITOR ON *.* TO 'mysqltuner'@'localhost';
 ```
 
 **Versions héritées (Legacy)**:
@@ -291,7 +291,7 @@ docker run --rm -it -v $(pwd)/my.cnf:/defaults.cnf -v $(pwd)/results:/results jm
 
 ### Emplacement des versions (Releases)
 
-* Les notes de version officielles et l'historique sont documentés dans le dossier [releases/](releases/) de ce dépôt (par exemple, [releases/v2.9.4.md](releases/v2.9.4.md)).
+* Les notes de version officielles et l'historique sont documentés dans le dossier [releases/](releases/) de ce dépôt (par exemple, [releases/v2.9.5.md](releases/v2.9.5.md)).
 * Les tags de version Git et les archives sources téléchargeables sont disponibles sur [GitHub Releases](https://github.com/major/MySQLTuner-perl/releases).
 
 Installation facultative de Sysschema pour MySQL 5.6
@@ -765,7 +765,7 @@ Pour installer ou mettre à niveau vers la dernière version, suivez les instruc
 MySQLTuner et Vagrant (Héritage)
 --
 
-> **Note :** L'environnement de test basé sur Vagrant est considéré comme héritage. Pour les tests modernes, utilisez la suite de tests basée sur Docker via `make test-it` ou `build/test_envs.sh`.
+> **Note :** L'environnement de test basé sur Vagrant est considéré comme héritage. Pour les tests modernes, utilisez la suite de tests basée sur Docker via `make test` ou `build/test_envs.sh`.
 
 **Le fichier Vagrant** est stocké dans le sous-répertoire Vagrant.
 
@@ -774,14 +774,14 @@ MySQLTuner et Vagrant (Héritage)
 MySQLTuner inclut une infrastructure de test basée sur Docker pour la validation multi-versions :
 
 ```bash
-# Créer et démarrer tous les conteneurs de test
-sh build/createTestEnvs.sh
+# Exécuter des conteneurs ciblés (ex. mysql84, mariadb114)
+make test CONFIGS="mysql84 mariadb114"
 
-# Charger les aides d'environnement
-source build/bashrc
+# Exécuter tous les moteurs de base de données pris en charge
+make test-all
 
-# Se connecter à une base de données spécifique
-mysql_percona80 sakila
+# Exécuter sur un conteneur en cours d'exécution
+make test-container CONTAINER=my_db
 ```
 
 **Cibles de test prises en charge** (reportez-vous à [support MariaDB](mariadb_support.md) et [support MySQL](mysql_support.md) pour la matrice de compatibilité actuelle) :

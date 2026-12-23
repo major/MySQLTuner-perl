@@ -132,12 +132,14 @@ EOF
 
         # Reset options
         local %main::opt = (
-            user     => $tc->{user},
-            pass     => 'valid_pass',
-            mysqlcmd => $mock_bin,
+            user          => $tc->{user},
+            pass          => 'valid_pass',
+            mysqlcmd      => $mock_bin,
+            mysqladmincmd => $mock_bin,
         );
-        local $main::mysqlcmd   = $mock_bin;
-        local $main::mysqllogin = undef;
+        local $main::mysqlcmd      = $mock_bin;
+        local $main::mysqladmincmd = $mock_bin;
+        local $main::mysqllogin    = undef;
 
         my $res = main::mysql_setup();
         is($res, 1, "$tc->{desc}: mysql_setup returns 1");
@@ -242,12 +244,14 @@ EOF
         unlink $tc->{canary} if $tc->{canary} && -f $tc->{canary};
 
         local %main::opt = (
-            user     => 'standard_user',
-            pass     => $tc->{pass},
-            mysqlcmd => $mock_bin,
+            user          => 'standard_user',
+            pass          => $tc->{pass},
+            mysqlcmd      => $mock_bin,
+            mysqladmincmd => $mock_bin,
         );
-        local $main::mysqlcmd   = $mock_bin;
-        local $main::mysqllogin = undef;
+        local $main::mysqlcmd      = $mock_bin;
+        local $main::mysqladmincmd = $mock_bin;
+        local $main::mysqllogin    = undef;
 
         my $res = main::mysql_setup();
         is($res, 1, "$tc->{desc}: mysql_setup returns 1");
@@ -292,6 +296,8 @@ subtest 'Challenge 3: Interactive prompt username and password escaping' => sub 
 #!/usr/bin/env perl
 use strict;
 use warnings;
+if (grep { \$_ eq '--print-defaults' } \@ARGV) { exit 0; }
+if (grep { \$_ eq '-Nrs' } \@ARGV) { exit 1; }
 open my \$out, '>>', '$dump_file' or die \$!;
 print \$out join("|||", \@ARGV), "\\n---ENTRY---\\n";
 close \$out;
@@ -322,8 +328,11 @@ EOF
         }
 
         local %main::opt = (
+            mysqlcmd      => $mock_admin_bin,
             mysqladmincmd => $mock_admin_bin,
+            noask         => 0,
         );
+        local $main::mysqlcmd      = $mock_admin_bin;
         local $main::mysqladmincmd = $mock_admin_bin;
         local $main::is_win = 0;
 
@@ -467,7 +476,8 @@ subtest 'Challenge 5: security_recommendations target_user and password escaping
     local $main::devnull    = '/dev/null';
 
     # Set adversarial target_user
-    local $main::opt{user} = q{admin'user; id;};
+    local $main::opt{user}       = q{admin'user; id;};
+    local $main::myvar{version}  = '8.0.35';
 
     my $pass_file = File::Spec->catfile($tmpdir, 'dummy_passwords.txt');
     open my $pfh, '>', $pass_file or die $!;

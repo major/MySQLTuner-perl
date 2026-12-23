@@ -39,6 +39,50 @@ if ($ENV{MYSQLTUNER_STRICT_ALL}) {
     }
 }
 
+sub _strip_inline_code {
+    my ($line) = @_;
+    return $line if index( $line, '`' ) == -1;
+
+    my $out = '';
+    my $i   = 0;
+    my $n   = length($line);
+    while ( $i < $n ) {
+        if ( substr( $line, $i, 1 ) ne '`' ) {
+            $out .= substr( $line, $i, 1 );
+            $i++;
+            next;
+        }
+        my $tick_len = 0;
+        $tick_len++ while ( $i + $tick_len < $n && substr( $line, $i + $tick_len, 1 ) eq '`' );
+
+        my $search = $i + $tick_len;
+        my $close  = -1;
+        while ( $search < $n ) {
+            if ( substr( $line, $search, 1 ) ne '`' ) {
+                $search++;
+                next;
+            }
+            my $run_len = 0;
+            $run_len++ while ( $search + $run_len < $n && substr( $line, $search + $run_len, 1 ) eq '`' );
+            if ( $run_len == $tick_len ) {
+                $close = $search + $run_len;
+                last;
+            }
+            $search += $run_len;
+        }
+
+        if ( $close != -1 ) {
+            $out .= ' ';
+            $i = $close;
+        }
+        else {
+            $out .= substr( $line, $i, $tick_len );
+            $i += $tick_len;
+        }
+    }
+    return $out;
+}
+
 for my $file (sort @spec_files) {
     my $filepath = "$spec_dir/$file";
     open(my $fh, '<', $filepath) or die "Cannot read $filepath: $!";
@@ -89,14 +133,32 @@ for my $file (sort @spec_files) {
         $report_issue->("Missing '## Verification' or '## Implementation Details' section");
     }
 
-    # 3. Check for unresolved local file links
-    while ($content =~ /\[[^\]]+\]\(file:\/\/\/MySQLTuner-perl\/([^\)]+)\)/g) {
-        my $link_path = $1;
-        # Strip trailing line numbers / anchors
-        $link_path =~ s/#.*$//;
-        my $full_link_path = "$script_dir/../$link_path";
-        if (!-e $full_link_path && !-d $full_link_path) {
-            $report_issue->("Broken local file link: '$link_path' does not exist!");
+    # 3. Reject workstation-specific file:// URIs outside code fences and inline code spans
+    my $fence_char;
+    my $fence_len = 0;
+    for my $line ( split /\r?\n/, $content ) {
+        if ( defined $fence_char ) {
+            if ( $line =~ /^\s{0,3}\Q$fence_char\E{$fence_len,}\s*$/ ) {
+                undef $fence_char;
+                $fence_len = 0;
+            }
+            next;
+        }
+        if ( $line =~ /^\s{0,3}(`{3,}|~{3,})(.*)$/ ) {
+            my ( $marker, $info ) = ( $1, $2 );
+            my $ch = substr( $marker, 0, 1 );
+            if ( $ch eq '~' || index( $info, '`' ) == -1 ) {
+                $fence_char = $ch;
+                $fence_len  = length($marker);
+                next;
+            }
+        }
+        my $scan_line = _strip_inline_code($line);
+        while ( $scan_line =~ /\[[^\]]+\]\(([^)]+)\)/g ) {
+            my $link = $1;
+            if ( $link =~ /^file:/i ) {
+                $report_issue->("Forbidden file:// URI '$link' (use a Git-native relative path)");
+            }
         }
     }
 
@@ -134,27 +196,36 @@ if (-f $qa_file) {
     $matrix_md .= "| Specification Document | Path | Target Test File / Suite |\n";
     $matrix_md .= "| :--- | :--- | :--- |\n";
     for my $entry (@matrix_entries) {
-        my $test_link = $entry->{test_file} eq 'N/A' ? 'N/A' : "[$entry->{test_file}](file:///$entry->{test_file})";
-        $matrix_md .= sprintf("| **%s** | [%s](file:///%s) | %s |\n",
+        my $test_link = ( $entry->{test_file} eq 'N/A' || $entry->{test_file} eq 'none' )
+          ? $entry->{test_file}
+          : "[$entry->{test_file}](../$entry->{test_file})";
+        my $rel_spec  = $entry->{spec_path};
+        $rel_spec =~ s{^documentation/}{};
+        $matrix_md .= sprintf("| **%s** | [%s](%s) | %s |\n",
             $entry->{spec_name},
             basename($entry->{spec_path}),
-            $entry->{spec_path},
+            $rel_spec,
             $test_link
         );
     }
     $matrix_md .= "\n<!-- SPEC_TEST_MATRIX_END -->";
 
     # Replace matrix block or append to the end of QUALITY_AND_TESTING.md
-    if ($qa_content =~ /<!-- SPEC_TEST_MATRIX_START -->.*?<!-- SPEC_TEST_MATRIX_END -->/s) {
-        $qa_content =~ s/<!-- SPEC_TEST_MATRIX_START -->.*?<!-- SPEC_TEST_MATRIX_END -->/$matrix_md/s;
+    my $updated_qa_content = $qa_content;
+    if ($updated_qa_content =~ /<!-- SPEC_TEST_MATRIX_START -->.*?<!-- SPEC_TEST_MATRIX_END -->/s) {
+        $updated_qa_content =~ s/<!-- SPEC_TEST_MATRIX_START -->.*?<!-- SPEC_TEST_MATRIX_END -->/$matrix_md/s;
     } else {
-        $qa_content .= "\n\n## 🗺️ Verification Traceability Matrix\n\n$matrix_md\n";
+        $updated_qa_content .= "\n\n## 🗺️ Verification Traceability Matrix\n\n$matrix_md\n";
     }
 
-    open(my $qout, '>', $qa_file) or die "Cannot write $qa_file: $!";
-    print $qout $qa_content;
-    close($qout);
-    print "[OK] QA matrix successfully updated in $qa_file.\n";
+    if ($updated_qa_content eq $qa_content) {
+        print "[OK] QA matrix already up to date in $qa_file.\n";
+    } else {
+        open(my $qout, '>', $qa_file) or die "Cannot write $qa_file: $!";
+        print $qout $updated_qa_content;
+        close($qout);
+        print "[OK] QA matrix successfully updated in $qa_file.\n";
+    }
 } else {
     warn "[WARN] QUALITY_AND_TESTING.md not found. Matrix update skipped.\n";
 }

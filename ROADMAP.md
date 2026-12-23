@@ -23,9 +23,9 @@ To ensure consistency and high-density development, the following roles are defi
 
 ### Phase 1: Stabilization & Observability (v2.8.31 - v2.8.33) [COMPLETED]
 
-* [x] **[Metadata-Driven CLI Options](file:///documentation/specifications/cli_metadata_refactor.md)**: Refactored option parsing to centralize defaults, validation, and documentation.
+* [x] **[Metadata-Driven CLI Options](documentation/specifications/cli_metadata_refactor.md)**: Refactored option parsing to centralize defaults, validation, and documentation.
 * [x] **Enhanced SQL Modeling**: Expanded diagnostic checks for Foreign Key type mismatches, missing indexes, and schema sanitization.
-* [x] **[Structured Error Log Ingestion](file:///documentation/specifications/error_log_pfs.md)**: Supported `performance_schema.error_log` for diagnostic ingestion (MySQL 8.0+).
+* [x] **[Structured Error Log Ingestion](documentation/specifications/error_log_pfs.md)**: Supported `performance_schema.error_log` for diagnostic ingestion (MySQL 8.0+).
 * [x] **Refined Reporting**: Improved data richness in the "Modeling Analysis" tab.
 
 ### Phase 2: Advanced Diagnostics (v2.8.34 - v2.8.38) [COMPLETED]
@@ -34,7 +34,7 @@ To ensure consistency and high-density development, the following roles are defi
 | :--------------------------------------------------------------------------------| :----------------------------------------------------------------------------|
 | **System Call Optimization**                                                    | [x] Replaced `awk`, `grep`, `hostname`, `uname`, `sysctl` with native Perl. |
 | **Native /proc Parsing**                                                        | [x] Implemented native parsing for `cpuinfo`, `meminfo`, `swappiness`.      |
-| **[Index Audit 2.0](file:///documentation/specifications/index_checks_pfs.md)** | [x] Integrated `performance_schema` for redundant/unused index detection.   |
+| **[Index Audit 2.0](documentation/specifications/index_checks_pfs.md)** | [x] Integrated `performance_schema` for redundant/unused index detection.   |
 | **Observability Log Ingestion**                                                 | [x] Support for `syslog`, `journald`, and `performance_schema.error_log`.   |
 | **Transactional Contention**                                                    | [x] Detect isolation levels and long-running transactions.                  |
 | **Buffer Pool Advisory**                                                        | [x] More granular analysis of InnoDB Redo Log Capacity based on RAM/Writes. |
@@ -42,13 +42,13 @@ To ensure consistency and high-density development, the following roles are defi
 ### Phase 3: Automation & Ecosystem [COMPLETED]
 
 * [x] **Infrastructure-Aware Tuning**: Detect storage types (NVMe/SSD) and hardware architectures (ARM64/Graviton).
-* [x] **[MySQL 9.x Full Compatibility](file:///documentation/specifications/mysql_9_x_support.md)**: Support for removed variables and `mysql_native_password` elimination.
-* [x] **[Authentication Plugin Auditing](file:///documentation/specifications/auth_plugin_security_checks.md)**: Detect insecure plugins (SHA-1 based `mysql_native_password`) and recommend migration paths (`caching_sha2_password`, `ed25519`).
+* [x] **[MySQL 9.x Full Compatibility](documentation/specifications/mysql_9_x_support.md)**: Support for removed variables and `mysql_native_password` elimination.
+* [x] **[Authentication Plugin Auditing](documentation/specifications/auth_plugin_security_checks.md)**: Detect insecure plugins (SHA-1 based `mysql_native_password`) and recommend migration paths (`caching_sha2_password`, `ed25519`).
 * [x] **Sysbench Metrics Integration**: Automated baseline capture and performance comparison within the report.
 * [x] **Multi-Cloud Autodiscovery**: Automated detection of RDS, GCP, and Azure specific performance flags and optimizations.
 * [x] **Query Anti-Pattern Detection**: Use `performance_schema` to identify non-SARGable queries and `SELECT *` abuse.
 
-### [Phase 4: Advanced Intelligence & Ecosystem](file:///documentation/specifications/roadmap_phase_iv_intelligence.md) [COMPLETED]
+### [Phase 4: Advanced Intelligence & Ecosystem](documentation/specifications/roadmap_phase_iv_intelligence.md) [COMPLETED]
 
 * [x] **Smart Migration LTS Advisor**:
   * [x] Automated pre-upgrade risk reports (variable removal, deprecation notices).
@@ -71,7 +71,7 @@ To ensure consistency and high-density development, the following roles are defi
 * [x] **Security Hardening 2.0**:
   * [x] Version-based CVE exposure detection (community-fed database).
   * [x] Advanced encryption-at-rest (TDE) and SSL/TLS cipher suite validation.
-  * [x] **Extended Authentication Plugins Audit**: Verify password hashing methods against the extended plugins support matrix (including `mysql_native_password`, `mysql_old_password`, `sha256_password`, `caching_sha2_password`, `unix_socket`, `ed25519`, and the new MariaDB `parsec` plugin). See [AUTHENTICATION_PLUGINS.md](file:///documentation/AUTHENTICATION_PLUGINS.md).
+  * [x] **Extended Authentication Plugins Audit**: Verify password hashing methods against the extended plugins support matrix (including `mysql_native_password`, `mysql_old_password`, `sha256_password`, `caching_sha2_password`, `unix_socket`, `ed25519`, and the new MariaDB `parsec` plugin). See [AUTHENTICATION_PLUGINS.md](documentation/AUTHENTICATION_PLUGINS.md).
 * [x] **Guided Auto-Fix Engine**:
   * [x] Interactive mode to simulate configuration changes.
   * [x] Generation of ready-to-use `SET GLOBAL` or `my.cnf` snippets.
@@ -102,7 +102,7 @@ To ensure consistency and high-density development, the following roles are defi
 
 ---
 
-### [Phase 6: Deep Engine Tuning & Safeguarding](file:///documentation/specifications/roadmap_phase_v_innodb.md) [COMPLETED]
+### [Phase 6: Deep Engine Tuning & Safeguarding](documentation/specifications/roadmap_phase_v_innodb.md) [COMPLETED]
 
 > Previously Phase 5. Renumbered for logical sequencing after inserting Code Quality phase.
 
@@ -118,7 +118,7 @@ To ensure consistency and high-density development, the following roles are defi
   * [x] **Read-Ahead & Change Buffer Optimization**: Dynamic recommendation to disable legacy features (`innodb_change_buffering`, `innodb_adaptive_hash_index`) based on workload patterns.
   * [x] **Purge Lag Prevention**: Automated detected of purge lag (`Innodb_history_list_length`) and recommendation for `innodb_purge_threads` scaling.
 
-### [Phase 7: High Availability & InnoDB Cluster](file:///documentation/specifications/roadmap_phase_vi_innodb_cluster.md) [COMPLETED]
+### [Phase 7: High Availability & InnoDB Cluster](documentation/specifications/roadmap_phase_vi_innodb_cluster.md) [COMPLETED]
 
 > Previously Phase 6. No code implementation exists yet.
 
@@ -135,7 +135,7 @@ To ensure consistency and high-density development, the following roles are defi
   * [x] **Quorum Integrity Framework**: Alignment check for `unreachable_majority_timeout` and partition handling configurations.
   * [x] **MTR (Multi-Threaded Replication) Scaling**: Dynamic advisory for `slave_parallel_workers` based on cluster apply lag.
 
-### [Phase 8: Modern Replication & GTID Mastery](file:///documentation/specifications/roadmap_phase_vii_replication.md) [COMPLETED]
+### [Phase 8: Modern Replication & GTID Mastery](documentation/specifications/roadmap_phase_vii_replication.md) [COMPLETED]
 
 > Previously Phase 7. Basic GTID checks exist (7 references). Parallel/compression/semi-sync are missing.
 
@@ -151,7 +151,7 @@ To ensure consistency and high-density development, the following roles are defi
   * [x] **Semi-Sync Safety Check**: Dynamic analysis of semi-synchronous wait points (`AFTER_SYNC` vs `AFTER_COMMIT`) and fallback triggers.
   * [x] **Multi-Source Channel Monitoring**: Full observability for multi-master and multi-channel replication topologies.
 
-### [Phase 9: Advanced Galera Cluster 4 & PXC 8.0](file:///documentation/specifications/roadmap_phase_viii_galera.md) [COMPLETED]
+### [Phase 9: Advanced Galera Cluster 4 & PXC 8.0](documentation/specifications/roadmap_phase_viii_galera.md) [COMPLETED]
 
 > Previously Phase 8. Foundation exists (106 wsrep + 51 galera references). Advanced diagnostics missing.
 
@@ -166,7 +166,7 @@ To ensure consistency and high-density development, the following roles are defi
   * [x] **Network Jitter Detection**: Monitoring of group communication latency (`wsrep_evs_repl_latency` statistics) and its impact on consistency.
   * [x] **PXC Strict Mode Verification**: Consistency checks for Percona XtraDB Cluster specific security and performance enforcements.
 
-### [Phase 10: Data Integrity & Checksum Verification](file:///documentation/specifications/roadmap_phase_ix_integrity.md) [COMPLETED]
+### [Phase 10: Data Integrity & Checksum Verification](documentation/specifications/roadmap_phase_ix_integrity.md) [COMPLETED]
 
 > Previously Phase 9. Basic checksum algorithm checks exist (5 refs each). Binlog/doublewrite missing.
 
@@ -190,7 +190,7 @@ To ensure consistency and high-density development, the following roles are defi
   * [x] **Table Churn & Fragmentation Advisor**: Identification of tables with frequent DML that require periodic `OPTIMIZE TABLE`.
   * [x] **Auto-Increment Exhaustion Audit**: Monitoring of large tables for potential auto-increment overflow (especially 32-bit integers).
 
-### [Phase 12: Advanced Log Parser & Lock Monitoring](file:///documentation/specifications/roadmap_phase_xi_log_parser.md) [COMPLETED]
+### [Phase 12: Advanced Log Parser & Lock Monitoring](documentation/specifications/roadmap_phase_xi_log_parser.md) [COMPLETED]
 
 > Previously Phase 11.
 
@@ -205,7 +205,7 @@ To ensure consistency and high-density development, the following roles are defi
 * [x] **Correlation Engine (Experimental)**:
   * [x] **Temporal Event Linking**: Logic to link error log timestamps with Performance Schema wait events or high CPU load detected during execution.
 
-### [Phase 13: Sectional Global Indicators & KPIs](file:///documentation/specifications/roadmap_phase_xii_sectional_indicators.md) [COMPLETED]
+### [Phase 13: Sectional Global Indicators & KPIs](documentation/specifications/roadmap_phase_xii_sectional_indicators.md) [COMPLETED]
 
 > Previously Phase 12.
 
@@ -218,7 +218,7 @@ To ensure consistency and high-density development, the following roles are defi
 * [x] **Comparative Insights**:
   * [x] **Historical Performance Deltas**: Sectional trend analysis identifying areas of performance regression or improvement based on previous run data.
 
-### [Phase 14: Export Optimization & Dumpdir Hardening](file:///documentation/specifications/roadmap_phase_xiii_export_optimization.md) [COMPLETED]
+### [Phase 14: Export Optimization & Dumpdir Hardening](documentation/specifications/roadmap_phase_xiii_export_optimization.md) [COMPLETED]
 
 > Previously Phase 13.
 
@@ -231,7 +231,7 @@ To ensure consistency and high-density development, the following roles are defi
 * [x] **Compression & Efficiency**:
   * [x] **On-the-fly Compression**: Support for compressed `.gz` exports to minimize disk footprint in container/limited-storage environments.
 
-### [Phase 15: Interactive Multi-Page HTML Reports & Detailed Exports](file:///documentation/specifications/roadmap_phase_xiv_html_reports.md) [COMPLETED]
+### [Phase 15: Interactive Multi-Page HTML Reports & Detailed Exports](documentation/specifications/roadmap_phase_xiv_html_reports.md) [COMPLETED]
 
 * [x] **Summary Page Dashboard**:
   * [x] Executive summary layout with a modern circular health score gauge, category scores breakdown, and top findings.
@@ -242,7 +242,7 @@ To ensure consistency and high-density development, the following roles are defi
 * [x] **Embedded CSV Data Exports**:
   * [x] Embed base64 or raw string CSV representation of variables and findings in JavaScript, enabling instant local CSV downloads.
 
-### [Phase 16: AI Agent Integration & Actionable JSON Schema](file:///documentation/specifications/roadmap_phase_xv_ai_agent_integration.md) [COMPLETED]
+### [Phase 16: AI Agent Integration & Actionable JSON Schema](documentation/specifications/roadmap_phase_xv_ai_agent_integration.md) [COMPLETED]
 
 * [x] **Structured Actionable JSON Output**:
   * [x] Implementation of `--agent-json` flag returning a standardized schema.
@@ -251,7 +251,7 @@ To ensure consistency and high-density development, the following roles are defi
 * [x] **Risk Assessment & Impact Scoring**:
   * [x] Assign deterministic impact score (1-10) and category/risk level to each recommendation.
 
-### [Phase 17: Dockerized Auditing Daemon & MCP Server Support](file:///documentation/specifications/roadmap_phase_xvi_mcp_server.md) [COMPLETED]
+### [Phase 17: Dockerized Auditing Daemon & MCP Server Support](documentation/specifications/roadmap_phase_xvi_mcp_server.md) [COMPLETED]
 
 * [x] **Interval Auditing Daemon**:
   * [x] Dockerized execution environment running auditing loops every X hours with caching.
@@ -260,9 +260,9 @@ To ensure consistency and high-density development, the following roles are defi
 * [x] **Safe execution & Rollbacks**:
   * [x] Implement secure database interaction tools to apply or rollback recommendations.
 
-## 🔮 [Strategic Technical Evolutions](file:///documentation/specifications/strategic_technical_evolutions.md)
+## 🔮 [Strategic Technical Evolutions](documentation/specifications/strategic_technical_evolutions.md)
 
-### [Phase 18: Documentation Integrity & Dynamic References](file:///documentation/specifications/strategic_technical_evolutions.md) [IN PROGRESS]
+### [Phase 18: Documentation Integrity & Dynamic References](documentation/specifications/strategic_technical_evolutions.md) [IN PROGRESS]
 
 * [x] **Reference Link Auditing Pipeline**:
   * [x] Set up a pipeline to automatically audit and verify reference link availability inside the repository documentation to prevent dead links (`build/check_doc_links.pl`).
@@ -271,7 +271,7 @@ To ensure consistency and high-density development, the following roles are defi
 * [ ] **Localization Support**:
   * [ ] Support localized versions of the reference documentation matching other translations of the script (e.g. Italian, French, Russian).
 
-### [Phase 19: CI/CD Quality Gates & Validation Runners](file:///documentation/specifications/strategic_technical_evolutions.md) [IN PROGRESS]
+### [Phase 19: CI/CD Quality Gates & Validation Runners](documentation/specifications/strategic_technical_evolutions.md) [IN PROGRESS]
 
 * [x] **Automated Changelog Verification**:
   * [x] Implement a Git pre-commit hook or script that automatically checks if the `Changelog` has been modified when changes of type `feat` or `fix` are detected (`build/check_changelog_gate.pl`).
@@ -280,21 +280,21 @@ To ensure consistency and high-density development, the following roles are defi
 * [x] **Schema Validation for Release Artifacts**:
   * [x] Implement a CI step to parse and validate that markdown formats, issues referenced, and version definitions in the `releases/` directory are syntactically and logically correct before release tagging (`build/check_changelog_gate.pl`).
 
-### [Phase 20: Release Automation & Synchronization](file:///documentation/specifications/strategic_technical_evolutions.md) [COMPLETED]
+### [Phase 20: Release Automation & Synchronization](documentation/specifications/strategic_technical_evolutions.md) [COMPLETED]
 
 * [x] **Interactive Release Orchestrator**:
   * [x] Create a script that automates the interactive selection of version bump categories (micro, minor, major), executes the version replacement across all 6 reference locations, and automatically runs the `release_gen.pl` script to generate release notes in a single workflow step (`build/release_orchestrator.pl`).
 * [x] **Automated Release Notes Synchronization**:
   * [x] Create a script or Git hook that automatically extracts changes from the branch commits and populates the `Executive Summary` sections in both the `Changelog` and release notes to prevent manual synchronization omissions (`build/release_orchestrator.pl` & `build/release_gen.pl`).
 
-### [Phase 21: Structured Roadmap Automation](file:///documentation/specifications/strategic_technical_evolutions.md) [COMPLETED]
+### [Phase 21: Structured Roadmap Automation](documentation/specifications/strategic_technical_evolutions.md) [COMPLETED]
 
 * [x] **Structured Roadmap Schema Validation**:
   * [x] Implement a markdown linter or schema validator specifically for the `ROADMAP.md` checklist syntax (verifying correct hyperlinks, file pathways, and category labels).
 * [x] **Automated Status Checklist Sync**:
   * [x] Integrate a workflow script that automatically marks roadmap checklist items as completed (`[x]`) upon detection of related commit scopes (e.g. `feat(auth):` marking authentication items as done).
 
-### [Phase 22: High Availability & Replication Auto-Discovery](file:///documentation/specifications/strategic_technical_evolutions.md) [COMPLETED]
+### [Phase 22: High Availability & Replication Auto-Discovery](documentation/specifications/strategic_technical_evolutions.md) [COMPLETED]
 
 * [x] **Topology Auto-Discovery**:
   * [x] Query MySQL system tables and variables to automatically identify the topology (Galera Cluster, InnoDB Cluster, or Logical Replication source/replica).
@@ -305,7 +305,7 @@ To ensure consistency and high-density development, the following roles are defi
 * [x] **InnoDB Cluster Auditing**:
   * [x] Query `mysql_innodb_cluster_metadata` to retrieve cluster members status and performance schema metrics.
 
-### [Phase 23: E2E Quality and Query Safety Hardening](file:///documentation/specifications/strategic_technical_evolutions.md) [IN PROGRESS]
+### [Phase 23: E2E Quality and Query Safety Hardening](documentation/specifications/strategic_technical_evolutions.md) [IN PROGRESS]
 
 * [x] **Performance Schema Pre-Flight Checks**:
   * [x] Dynamically verify Performance Schema table availability in `information_schema.tables` before querying to prevent exit failures (implemented check for events_errors_summary_global_by_error and corrected query to use SUM_ERROR_RAISED column).

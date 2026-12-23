@@ -39,7 +39,7 @@ Validate compatibility across multiple database versions using the tripartite sc
 bash build/test_envs.sh mysql84 mariadb114
 
 # OR via Makefile
-make test-it
+make test CONFIGS="mysql84 mariadb114"
 ```
 
 ### 3. Advanced Diagnostic & Audit Scenarios

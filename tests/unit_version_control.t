@@ -46,12 +46,12 @@ subtest 'Supported MySQL Versions Control' => sub {
     plan tests => 6;
 
     my @supported_mysql = (
-        '8.0.35',
-        '8.0.40',
         '8.4.0',
         '8.4.1',
+        '8.4.3',
         '9.7.0',
         '9.7.1',
+        '26.10.0',
     );
 
     for my $ver (@supported_mysql) {
@@ -93,12 +93,14 @@ subtest 'Supported MariaDB Versions Control' => sub {
 
 # --- Subtest 3: Unsupported / Outdated Versions Control ---
 subtest 'Unsupported and EOL Versions Control' => sub {
-    plan tests => 8;
+    plan tests => 10;
 
     my @unsupported = (
         '5.5.62',
         '5.6.51',
         '5.7.44',
+        '8.0.35',
+        '8.0.40',
         '8.1.0',
         '8.2.0',
         '8.3.0',

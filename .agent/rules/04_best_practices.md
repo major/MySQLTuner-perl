@@ -17,7 +17,7 @@ Beyond hard constraints, following established patterns ensures code durability,
   - **Legacy**: MySQL 8.0+
   - **Modern**: MariaDB 11.4+
 - **Example Generation**: Automated test reports in `examples/` MUST only be generated for "Supported" versions as defined in project support documentation (`mysql_support.md`, `mariadb_support.md`).
-- Use `make test-it` for automated lab validation.
+- Use `make test` (or `make test-all`) for automated lab validation.
 
 ### 2. System Call Resilience
 
@@ -92,8 +92,8 @@ Beyond hard constraints, following established patterns ensures code durability,
 
 ### 14. Artifact Hygiene (Workstation Abstraction)
 
-- File links in artifacts MUST be cleaned up to remove workstation-specific absolute paths.
-- Replace `file:///home/jmren/GIT_REPOS/` with `file:///` to ensure portability of documentation.
+- File links in documentation and artifacts MUST use Git-native relative paths instead of workstation-specific absolute paths or `file:///` URIs.
+- Verify link portability with `perl build/check_doc_links.pl` before every commit.
 
 ### 15. Release Note Integrity
 

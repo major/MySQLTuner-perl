@@ -80,7 +80,7 @@ subtest 'Validate MySQL Version LTS support' => sub {
         { version => "9.7.0", lts => 1, desc => "MySQL 9.7.0 is recognized as supported LTS" },
         { version => "9.6.0", lts => 0, desc => "MySQL 9.6.0 is recognized as EOL/unsupported" },
         { version => "9.5.0", lts => 0, desc => "MySQL 9.5.0 is recognized as EOL/unsupported" },
-        { version => "8.0.35",  lts => 1, desc => "MySQL 8.0.35 is recognized as supported LTS (8.0 matches)" },
+        { version => "8.0.35",  lts => 0, desc => "MySQL 8.0.35 is recognized as EOL/unsupported (8.0 EOL 2026-04-30)" },
         { version => "8.4.1",   lts => 1, desc => "MySQL 8.4.1 is recognized as supported LTS (8.4 matches)" },
         { version => "10.11.8", lts => 1, desc => "MariaDB 10.11.8 is recognized as supported LTS (10.11 matches)" },
         { version => "11.4.2",  lts => 1, desc => "MariaDB 11.4.2 is recognized as supported LTS (11.4 matches)" },

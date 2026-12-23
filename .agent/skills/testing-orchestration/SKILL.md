@@ -20,7 +20,7 @@ MySQLTuner uses Perl's `Test::More` framework. Tests are located in the `tests/`
 | **Prove (Standard)** | `prove -r tests/` | Fastest way to run all unit tests recursively. |
 | **Prove (Verbose)** | `prove -v -r tests/` | Use for debugging specific failures. |
 | **Makefile** | `make unit-tests` | Standardized entry point for CI/CD. |
-| **Docker Lab** | `make test-it` | Run tests against multiple DB configurations (Legacy/Modern). |
+| **Docker Lab** | `make test` | Run tests against multiple DB configurations (Legacy/Modern). |
 
 ### 2. Tripartite Testing Standard
 

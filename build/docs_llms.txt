@@ -1,0 +1,25 @@
+# MySQLTuner Documentation
+
+> Official documentation portal for MySQLTuner (`mysqltuner.pl`), a single-file Perl diagnostic and performance tuning advisor for MySQL, MariaDB, and Percona Server.
+
+## Key Facts
+
+- Canonical Documentation Root: https://mysqltuner.lightpath.fr/latest/
+- Sitemap Index: https://mysqltuner.lightpath.fr/sitemap.xml
+- Canonical Sitemap: https://mysqltuner.lightpath.fr/latest/sitemap.xml
+- Source Repository: https://github.com/major/MySQLTuner-perl
+- Portal Repository: https://github.com/jmrenouard/MySQLTuner-perl
+- License: GNU General Public License v3.0 (GPL-3.0)
+- Zero CPAN Dependencies: Core Perl only; evaluates 900+ indicators with Weighted Health Score (0-100), `--agent-json`, and MCP server support.
+
+## Documentation Structure
+
+- Home: https://mysqltuner.lightpath.fr/latest/
+- Tutorials: https://mysqltuner.lightpath.fr/latest/01-tutorials/
+- How-To Guides: https://mysqltuner.lightpath.fr/latest/02-how-to-guides/
+- Reference: https://mysqltuner.lightpath.fr/latest/03-reference/
+- CLI Options & Environment: https://mysqltuner.lightpath.fr/latest/03-reference/cli-and-scripts/cli-options/
+- MCP Server & Agent JSON API: https://mysqltuner.lightpath.fr/latest/03-reference/cli-and-scripts/mcp-server-api/
+- Diagnostic Alerts Matrix: https://mysqltuner.lightpath.fr/latest/03-reference/troubleshooting-codes/diagnostic-alerts-matrix/
+- Release Notes Archive: https://mysqltuner.lightpath.fr/latest/03-reference/releases/
+- Explanation & Architecture: https://mysqltuner.lightpath.fr/latest/04-explanation/

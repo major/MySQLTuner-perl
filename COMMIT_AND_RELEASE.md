@@ -16,7 +16,7 @@ Ensure that `mysqltuner.pl` matches the project formatting standard:
 ```bash
 make tidy
 ```
-*Behind the scenes*: This formats the code with `perltidy` using the project's config [.perltidy](file:///.perltidy) and cleans up file line endings with `dos2unix`.
+*Behind the scenes*: This formats the code with `perltidy` using the project's config [.perltidy](.perltidy) and cleans up file line endings with `dos2unix`.
 
 To check if the formatting is correct without modifying the file:
 ```bash
@@ -85,29 +85,29 @@ Husky enforces validation at commit time:
 The release lifecycle is governed by automated pre-flight checks and note generators to guarantee stability and release integrity.
 
 ### Step 2.1: Open a Release Branch
-Cut a release branch named after the target version (e.g., `v2.8.42`):
+Cut a release branch named after the target version (e.g., `v2.9.5`):
 ```bash
 git checkout -b vX.XX.XX
 ```
 
 ### Step 2.2: Synchronize Version Numbers
 Ensure the target version is synchronized across all of the following locations:
-1.  [CURRENT_VERSION.txt](file:///CURRENT_VERSION.txt)
-2.  [mysqltuner.pl](file:///mysqltuner.pl) header (`# mysqltuner.pl - Version X.XX.XX`)
-3.  [mysqltuner.pl](file:///mysqltuner.pl) internal variable (`our $tunerversion = "X.XX.XX"`)
-4.  [mysqltuner.pl](file:///mysqltuner.pl) POD Name (`MySQLTuner X.XX.XX - MySQL High Performance`)
-5.  [mysqltuner.pl](file:///mysqltuner.pl) POD Version (`Version X.XX.XX`)
-6.  [Changelog](file:///Changelog) latest version header line (`X.XX.XX YYYY-MM-DD`)
+1.  [CURRENT_VERSION.txt](CURRENT_VERSION.txt)
+2.  [mysqltuner.pl](mysqltuner.pl) header (`# mysqltuner.pl - Version X.XX.XX`)
+3.  [mysqltuner.pl](mysqltuner.pl) internal variable (`our $tunerversion = "X.XX.XX"`)
+4.  [mysqltuner.pl](mysqltuner.pl) POD Name (`MySQLTuner X.XX.XX - MySQL High Performance`)
+5.  [mysqltuner.pl](mysqltuner.pl) POD Version (`Version X.XX.XX`)
+6.  [Changelog](Changelog) latest version header line (`X.XX.XX YYYY-MM-DD`)
 
 To update version strings automatically across the codebase, use one of:
 ```bash
-make increment_sub_version   # Bumps micro/sub version (e.g. 2.8.41 -> 2.8.42)
-make increment_minor_version # Bumps minor version (e.g. 2.8.41 -> 2.9.0)
-make increment_major_version # Bumps major version (e.g. 2.8.41 -> 3.0.0)
+make increment_sub_version   # Bumps micro/sub version (e.g. 2.9.5 -> 2.9.6)
+make increment_minor_version # Bumps minor version (e.g. 2.9.5 -> 2.10.0)
+make increment_major_version # Bumps major version (e.g. 2.9.5 -> 3.0.0)
 ```
 
 ### Step 2.3: Update the Changelog & Generate Release Notes
-1.  Add detailed bullet points in [Changelog](file:///Changelog) under the new version header, categorized following the strict priority order:
+1.  Add detailed bullet points in [Changelog](Changelog) under the new version header, categorized following the strict priority order:
     - `chore`
     - `feat`
     - `fix`
@@ -119,7 +119,7 @@ make increment_major_version # Bumps major version (e.g. 2.8.41 -> 3.0.0)
     ```bash
     perl build/release_gen.pl
     ```
-    *Behind the scenes*: This compiles the release summary, diagnostic growth statistics, commit differences, and CLI modifications into [releases/](file:///releases/) (e.g., `releases/v2.9.2.md`).
+    *Behind the scenes*: This compiles the release summary, diagnostic growth statistics, commit differences, and CLI modifications into [releases/](releases/) (e.g., `releases/v2.9.5.md`).
 
 ### Step 2.4: Execute Release Preflight & Compliance Checks
 Run the preflight checks to guarantee zero configuration mismatch and 100% compliance:
@@ -131,7 +131,7 @@ perl build/check_compliance.pl
 /release-preflight
 ```
 *Behind the scenes*: This workflow:
-1.  Verifies version consistency across files (via [tests/version_consistency.t](file:///tests/version_consistency.t)).
+1.  Verifies version consistency across files (via [tests/version_consistency.t](tests/version_consistency.t)).
 2.  Verifies single-file architecture, zero-dependency CPAN rules, and release note presence.
 3.  Checks that all commit messages follow conventional commits since the last tag.
 4.  Checks project documentation formatting and metadata compliance.

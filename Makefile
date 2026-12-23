@@ -3,7 +3,7 @@ UPDATE_SUB_VERSION=$(shell echo $(VERSION) | awk -F. '{ print $$1"."$$2"."$$3+1 
 UPDATE_MINOR_VERSION=$(shell echo $(VERSION) | awk -F. '{ print $$1"."$$2+1".0" }')
 UPDATE_MAJOR_VERSION=$(shell echo $(VERSION) | awk -F. '{ print $$1+1".0.0" }')
 
-.PHONY: all help generate_usage generate_release_notes generate_cve generate_features tidy check-tidy installdep_debian increment_sub_version increment_minor_version increment_major_version push pull vendor_setup test test-all test-container test-it unit-tests unit-tests-debug clean clean_examples validate_release docker_build docker_slim docker_push test-triage issue-triage issue-triage-offline issue-triage-major issue-triage-major-offline sync-major-issues sync_versions check_versions sync_translations check_translations
+.PHONY: all help generate_usage generate_release_notes check_release_notes sync_changelog sync_master generate_cve generate_features tidy check-tidy installdep_debian increment_sub_version increment_minor_version increment_major_version push pull vendor_setup test test-all test-container test-it unit-tests unit-tests-debug clean clean_examples validate_release docker_build docker_slim docker_push test-e2e test-mcp-e2e test-triage issue-triage issue-triage-offline issue-triage-major issue-triage-major-offline sync-major-issues sync_versions check_versions sync_translations check_translations docs-install docs-check docs-build docs-serve
 
 all: generate_cve generate_features generate_usage tidy increment_sub_version 
 
@@ -12,6 +12,9 @@ help:
 	@echo "  help:              Show this help"
 	@echo "  generate_usage:    Generate USAGE.md"
 	@echo "  generate_release_notes: Regenerate releases/v[VERSION].md notes file"
+	@echo "  check_release_notes: Validate Changelog ordering and release notes drift"
+	@echo "  sync_changelog:    Sort current Changelog block by (priority, scope, description)"
+	@echo "  sync_master:       Preview post-release fork master sync against upstream/master (--dry-run)"
 	@echo "  generate_cve:      Generate vulnerabilities.csv"
 	@echo "  generate_features: Generate FEATURES.md"
 	@echo "  tidy:              Tidy mysqltuner.pl"
@@ -35,6 +38,7 @@ help:
 	@echo "  test-ha-galera:    Run E2E tests on Galera Cluster only"
 	@echo "  test-ha-innodb:    Run E2E tests on InnoDB Cluster only"
 	@echo "  test-ha-repli:     Run E2E tests on Replication only"
+	@echo "  test-e2e:          Run E2E tests (MCP Server with a real database)"
 	@echo "  test-mcp-e2e:      Run MCP Server E2E tests with a real database"
 	@echo "  test-triage:       Run all Issue Triage Python & Perl unit tests"
 	@echo "  issue-triage:      Run Issue Triage Orchestrator (ISSUE=xxx, LIMIT=10)"
@@ -45,10 +49,20 @@ help:
 	@echo "  analyze-output:    Analyze MySQLTuner output (FILE=path/to/output.txt)"
 	@echo "  sync_translations: Synchronize version badges and invariants across README translations"
 	@echo "  check_translations: Check synchronization of multilingual README translations"
+	@echo "  docs-install:      Install MkDocs Material and mike in .venv-docs"
+	@echo "  docs-check:        Validate documentation structure, links, governance, and style"
+	@echo "  docs-build:        Build strict static MkDocs site"
+	@echo "  docs-serve:        Serve MkDocs documentation locally"
 
 
 installdep_debian: setup_commits
-	sudo apt install -y cpanminus libfile-util-perl libpod-markdown-perl libwww-mechanize-gzip-perl perltidy dos2unix
+	sudo apt install -y cpanminus libfile-util-perl libpod-markdown-perl libwww-mechanize-gzip-perl dos2unix
+	@test -f PERLTIDY_VERSION || { echo "ERROR: PERLTIDY_VERSION file is missing."; exit 1; }
+	@expected=$$(tr -d '[:space:]' < PERLTIDY_VERSION); \
+	if ! sudo apt install -y "perltidy=$${expected}-*"; then \
+		echo "apt package perltidy=$${expected}-* unavailable; installing Perl::Tidy@$${expected} via cpanm..."; \
+		sudo cpanm --notest "Perl::Tidy@$${expected}"; \
+	fi
 	curl -sL https://raw.githubusercontent.com/slimtoolkit/slim/master/scripts/install-slim.sh | sudo -E bash -
 
 setup_commits:
@@ -56,13 +70,31 @@ setup_commits:
 	npm install
 
 tidy:
+	@command -v perltidy >/dev/null 2>&1 || { echo "ERROR: perltidy is not installed. Run: make installdep_debian"; exit 1; }
+	@test -f PERLTIDY_VERSION || { echo "ERROR: PERLTIDY_VERSION file is missing."; exit 1; }
+	@expected=$$(tr -d '[:space:]' < PERLTIDY_VERSION); \
+	actual=$$(perltidy --version | perl -ne '$$v = $$1 if !defined $$v && /\bv(\d{8}(?:\.\d+)?)\b/; END { print "$$v\n" if defined $$v }'); \
+	if [ "$$actual" != "$$expected" ]; then \
+		echo "ERROR: perltidy version mismatch: found '$${actual:-unknown}', expected '$$expected' (from PERLTIDY_VERSION). Run: make installdep_debian"; \
+		exit 1; \
+	fi
 	dos2unix ./mysqltuner.pl
-	perltidy -b ./mysqltuner.pl
+	perltidy -npro -b ./mysqltuner.pl
+	rm -f ./mysqltuner.pl.bak
 	git add ./mysqltuner.pl
 	git commit -m "style: tidy mysqltuner.pl" || echo "No changes to commit"
 
 check-tidy:
-	perltidy -st mysqltuner.pl | diff -q - mysqltuner.pl
+	@command -v perltidy >/dev/null 2>&1 || { echo "ERROR: perltidy is not installed. Run: make installdep_debian"; exit 1; }
+	@test -f PERLTIDY_VERSION || { echo "ERROR: PERLTIDY_VERSION file is missing."; exit 1; }
+	@expected=$$(tr -d '[:space:]' < PERLTIDY_VERSION); \
+	actual=$$(perltidy --version | perl -ne '$$v = $$1 if !defined $$v && /\bv(\d{8}(?:\.\d+)?)\b/; END { print "$$v\n" if defined $$v }'); \
+	if [ "$$actual" != "$$expected" ]; then \
+		echo "ERROR: perltidy version mismatch: found '$${actual:-unknown}', expected '$$expected' (from PERLTIDY_VERSION). Run: make installdep_debian"; \
+		exit 1; \
+	fi
+	@tmp=$$(mktemp) && trap 'rm -f "$$tmp"' EXIT && perltidy -npro -st -se mysqltuner.pl > "$$tmp" && diff -q "$$tmp" mysqltuner.pl >/dev/null || { echo "ERROR: mysqltuner.pl is not tidy. Run: make tidy"; exit 1; }
+	@echo "[OK] mysqltuner.pl is tidy (perltidy v$$(tr -d '[:space:]' < PERLTIDY_VERSION))."
 
 generate_usage:
 	@echo "[$$(date '+%Y-%m-%d %H:%M:%S')] [MAKE] Starting generate_usage..." >> execution.log
@@ -74,7 +106,7 @@ generate_usage:
 generate_cve:
 	@echo "[$$(date '+%Y-%m-%d %H:%M:%S')] [MAKE] Starting generate_cve..." >> execution.log
 	perl ./build/updateCVElist.pl
-	git add ./vulnerabilities.csv
+	git add ./vulnerabilities.csv ./docs/03-reference/configuration/thresholds-and-files.md
 	git commit -m "docs: generate vulnerabilities list" || echo "No changes to commit"
 	@echo "[$$(date '+%Y-%m-%d %H:%M:%S')] [MAKE] Finished generate_cve." >> execution.log
 
@@ -131,6 +163,16 @@ generate_release_notes:
 	git add ./releases/
 	git commit -m "docs: regenerate release notes" || echo "No changes to commit"
 	@echo "[$$(date '+%Y-%m-%d %H:%M:%S')] [MAKE] Finished generate_release_notes." >> execution.log
+
+sync_changelog:
+	perl ./build/release_gen.pl --sync-changelog
+
+sync_master:
+	perl ./build/sync_master_post_release.pl --dry-run
+
+check_release_notes:
+	perl ./build/check_changelog_gate.pl
+	perl ./build/release_gen.pl --check
 
 
 increment_sub_version:
@@ -233,9 +275,11 @@ test-ha-repli: vendor_setup
 	@echo "Running MySQLTuner HA E2E Tests (Replication)..."
 	bash build/test_ha.sh repli
 
+test-e2e: test-mcp-e2e
+
 test-mcp-e2e:
 	@echo "Running MCP Server E2E Tests..."
-	prove -v tests/e2e_mcp_server.t
+	MYSQLTUNER_RUN_E2E=1 prove -v tests/e2e_mcp_server.t
 
 analyze-output:
 	@echo "Analyzing MySQLTuner output..."
@@ -283,3 +327,27 @@ push:
 
 pull:
 	git pull
+
+VENV_DOCS ?= .venv-docs
+
+docs-install:
+	python3 -m venv $(VENV_DOCS)
+	$(VENV_DOCS)/bin/pip install --upgrade pip
+	$(VENV_DOCS)/bin/pip install -r requirements-docs.txt
+
+docs-check:
+	python3 build/check_diataxis_docs.py docs --strict --check-clarity --check-mermaid-png --check-ste --mkdocs-config mkdocs.yml
+
+docs-build:
+	@if [ -x "$(VENV_DOCS)/bin/mkdocs" ]; then \
+		$(VENV_DOCS)/bin/mkdocs build --strict; \
+	else \
+		mkdocs build --strict; \
+	fi
+
+docs-serve:
+	@if [ -x "$(VENV_DOCS)/bin/mkdocs" ]; then \
+		$(VENV_DOCS)/bin/mkdocs serve; \
+	else \
+		mkdocs serve; \
+	fi

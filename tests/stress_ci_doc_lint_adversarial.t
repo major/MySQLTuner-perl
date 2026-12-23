@@ -44,6 +44,8 @@ sub file_sha256 {
 
 my $PRE_MYSQLTUNER_SHA = file_sha256(File::Spec->catfile($PROJECT_ROOT, 'mysqltuner.pl'));
 my $PRE_README_FR_SHA  = file_sha256(File::Spec->catfile($PROJECT_ROOT, 'README.fr.md'));
+my $PRE_README_VI_SHA  = file_sha256(File::Spec->catfile($PROJECT_ROOT, 'README.vi.md'));
+my $PRE_QA_MATRIX_SHA  = file_sha256(File::Spec->catfile($PROJECT_ROOT, 'documentation', 'QUALITY_AND_TESTING.md'));
 
 # Helper to run system command inside $PROJECT_ROOT and capture output and exit code
 sub run_cmd {
@@ -61,10 +63,14 @@ subtest 'Subtest 1: Workflow YAML Syntax, Schema, and Step Ordering' => sub {
     my $wf_file = File::Spec->catfile($PROJECT_ROOT, '.github', 'workflows', 'pull_request.yml');
     ok(-f $wf_file, "Workflow file exists at $wf_file");
 
-    # 1.1 Python YAML parser verification
-    my ($py_exit, $py_out) = run_cmd("python3 -c \"import yaml; wf = yaml.safe_load(open('.github/workflows/pull_request.yml')); assert 'jobs' in wf; assert 'doc-lint' in wf['jobs']; print('PARSER_OK')\"");
-    is($py_exit, 0, "Python yaml.safe_load validates pull_request.yml without syntax errors");
-    like($py_out, qr/PARSER_OK/, "Parsed 'jobs' and 'doc-lint' successfully");
+    # 1.1 Python YAML parser verification (skip gracefully in minimal chroot without PyYAML)
+    SKIP: {
+        my ($has_yaml_rc, undef) = run_cmd("python3 -c \"import yaml\"");
+        skip "python3 PyYAML module not installed in this environment", 2 if $has_yaml_rc != 0;
+        my ($py_exit, $py_out) = run_cmd("python3 -c \"import yaml; wf = yaml.safe_load(open('.github/workflows/pull_request.yml')); assert 'jobs' in wf; assert 'doc-lint' in wf['jobs']; print('PARSER_OK')\"");
+        is($py_exit, 0, "Python yaml.safe_load validates pull_request.yml without syntax errors");
+        like($py_out, qr/PARSER_OK/, "Parsed 'jobs' and 'doc-lint' successfully");
+    }
 
     # 1.2 Inspect job configuration
     open my $fh, '<', $wf_file or die "Cannot open $wf_file: $!";
@@ -277,7 +283,11 @@ subtest 'Subtest 7: Adversarial Failure Injection — Malformed Specification' =
 # ===========================================================================
 subtest 'Subtest 8: Adversarial Failure Injection — QA Matrix Drift Gate' => sub {
     my $sandbox_git = tempdir(CLEANUP => 1);
-    
+    local $ENV{GIT_DIR};
+    delete $ENV{GIT_DIR};
+    local $ENV{GIT_WORK_TREE};
+    delete $ENV{GIT_WORK_TREE};
+
     # Initialize a temporary isolated Git repo to safely test git diff --exit-code behavior
     my ($init_code, $init_out) = run_cmd("cd \Q$sandbox_git\E && git init -q && git config user.name 'Tester' && git config user.email 'tester\@test.com'");
     SKIP: {
@@ -315,7 +325,7 @@ subtest 'Subtest 9: Adversarial Failure Injection — Multilingual README Desync
     my $sandbox_readmes = tempdir(CLEANUP => 1);
     
     # Copy all README files into isolated sandbox
-    for my $rfile (qw(README.md README.fr.md README.it.md README.ru.md)) {
+    for my $rfile (qw(README.md README.fr.md README.it.md README.ru.md README.vi.md)) {
         copy(File::Spec->catfile($PROJECT_ROOT, $rfile), File::Spec->catfile($sandbox_readmes, $rfile)) or die "Copy failed: $!";
     }
 
@@ -326,7 +336,7 @@ subtest 'Subtest 9: Adversarial Failure Injection — Multilingual README Desync
 
     # Case 9.1: Tamper with a SQL GRANT block in isolated French translation
     my $tampered_content = $content;
-    $tampered_content =~ s/REPLICATION REPLICA/REPLICATION_BROKEN_ADVERSARIAL/;
+    ok($tampered_content =~ s/REPLICATION SLAVE/REPLICATION_BROKEN_ADVERSARIAL/, "Successfully tampered with SQL GRANT block #1 in isolated README.fr.md");
 
     open my $wfh, '>:encoding(UTF-8)', $fr_file or die $!;
     print $wfh $tampered_content;
@@ -362,15 +372,22 @@ subtest 'Subtest 9: Adversarial Failure Injection — Multilingual README Desync
 # Subtest 10: Concurrency & Parallel Execution Stress
 # ===========================================================================
 subtest 'Subtest 10: Concurrency & Parallel Execution Stress' => sub {
-    # Run all 5 doc-lint commands simultaneously in background processes
-    # Repeat for 3 iterations to ensure zero race conditions, file locks, or contention.
+    # Run doc-lint commands simultaneously in background processes using isolated QA_FILE
+    my $qa_tmp_dir = tempdir(CLEANUP => 1);
+    my $qa_copy    = File::Spec->catfile($qa_tmp_dir, 'QUALITY_AND_TESTING.md');
+    copy(File::Spec->catfile($PROJECT_ROOT, 'documentation', 'QUALITY_AND_TESTING.md'), $qa_copy)
+      or die "Cannot copy QUALITY_AND_TESTING.md: $!";
+
     my @commands = (
         'prove -v tests/pod_cli_sync.t',
         'perl build/check_doc_links.pl',
-        'perl build/audit_specifications.pl',
-        'git --no-optional-locks diff --exit-code documentation/QUALITY_AND_TESTING.md',
+        "MYSQLTUNER_QA_FILE=\Q$qa_copy\E perl build/audit_specifications.pl",
         'prove -v tests/readme_translations_sync.t',
     );
+    my ($git_check_rc) = run_cmd('git rev-parse --is-inside-work-tree >/dev/null 2>&1');
+    if ($git_check_rc == 0) {
+        push @commands, 'git --no-optional-locks diff --exit-code documentation/QUALITY_AND_TESTING.md';
+    }
 
     for my $iter (1 .. 3) {
         my @pids;
@@ -412,7 +429,7 @@ subtest 'Subtest 10: Concurrency & Parallel Execution Stress' => sub {
             }
         }
 
-        ok($all_passed, "Iteration $iter: All 5 doc-lint commands ran concurrently in parallel and succeeded with exit code 0");
+        ok($all_passed, "Iteration $iter: All doc-lint commands ran concurrently in parallel and succeeded with exit code 0");
     }
 };
 
@@ -426,11 +443,50 @@ subtest 'Subtest 11: Workspace Cleanliness Verification' => sub {
     is(scalar @scratch_files, 0, "Zero adversarial scratch files remain in workspace")
       or diag("Leaked scratch files:\n" . join("\n", @scratch_files));
 
-    # Ensure mysqltuner.pl and README.fr.md were never mutated during test runs
+    # Ensure core files were never mutated during test runs
     my $post_mysqltuner_sha = file_sha256(File::Spec->catfile($PROJECT_ROOT, 'mysqltuner.pl'));
     my $post_readme_fr_sha  = file_sha256(File::Spec->catfile($PROJECT_ROOT, 'README.fr.md'));
+    my $post_readme_vi_sha  = file_sha256(File::Spec->catfile($PROJECT_ROOT, 'README.vi.md'));
+    my $post_qa_matrix_sha  = file_sha256(File::Spec->catfile($PROJECT_ROOT, 'documentation', 'QUALITY_AND_TESTING.md'));
     is($post_mysqltuner_sha, $PRE_MYSQLTUNER_SHA, "Core file mysqltuner.pl remained 100% unchanged during test execution (SHA-256 invariant)");
     is($post_readme_fr_sha,  $PRE_README_FR_SHA,  "Core file README.fr.md remained 100% unchanged during test execution (SHA-256 invariant)");
+    is($post_readme_vi_sha,  $PRE_README_VI_SHA,  "Core file README.vi.md remained 100% unchanged during test execution (SHA-256 invariant)");
+    is($post_qa_matrix_sha,  $PRE_QA_MATRIX_SHA,  "QA matrix documentation/QUALITY_AND_TESTING.md remained 100% unchanged (SHA-256 invariant)");
+};
+
+# ===========================================================================
+# Subtest 12: Gitless & Zero-Swap Hermetic Invariance
+# ===========================================================================
+subtest 'Subtest 12: Gitless & Zero-Swap Hermetic Invariance' => sub {
+    my $sandbox = tempdir(CLEANUP => 1);
+    my $meminfo = File::Spec->catfile($sandbox, 'proc_meminfo');
+    open my $mfh, '>', $meminfo or die $!;
+    print $mfh "MemTotal:       16384000 kB\nSwapTotal:             0 kB\nSwapFree:              0 kB\n";
+    close $mfh;
+
+    my $qa_copy = File::Spec->catfile($sandbox, 'QUALITY_AND_TESTING.md');
+    copy(File::Spec->catfile($PROJECT_ROOT, 'documentation', 'QUALITY_AND_TESTING.md'), $qa_copy) or die $!;
+    my $rel_tmp = File::Spec->catfile($sandbox, 'release_notes.md');
+
+    local $ENV{GIT_DIR} = '/nonexistent';
+    local $ENV{MYSQLTUNER_PROC_MEMINFO} = $meminfo;
+
+    my @hermetic_checks = (
+        'prove -v tests/pod_cli_sync.t',
+        'perl build/check_doc_links.pl',
+        "MYSQLTUNER_QA_FILE=\Q$qa_copy\E perl build/audit_specifications.pl",
+        'prove -v tests/readme_translations_sync.t',
+        "perl build/release_gen.pl --output \Q$rel_tmp\E",
+    );
+
+    for my $cmd (@hermetic_checks) {
+        my ($rc, $out) = run_cmd($cmd);
+        is($rc, 0, "Gitless + zero-swap hermetic run passed: $cmd") or diag($out);
+    }
+
+    is(file_sha256(File::Spec->catfile($PROJECT_ROOT, 'mysqltuner.pl')), $PRE_MYSQLTUNER_SHA, "mysqltuner.pl SHA-256 invariant preserved after gitless run");
+    is(file_sha256(File::Spec->catfile($PROJECT_ROOT, 'README.vi.md')),  $PRE_README_VI_SHA,  "README.vi.md SHA-256 invariant preserved after gitless run");
+    is(file_sha256(File::Spec->catfile($PROJECT_ROOT, 'documentation', 'QUALITY_AND_TESTING.md')), $PRE_QA_MATRIX_SHA, "QUALITY_AND_TESTING.md SHA-256 invariant preserved after gitless run");
 };
 
 done_testing();

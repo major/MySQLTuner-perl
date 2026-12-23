@@ -162,6 +162,62 @@ if ( -d $agent_dir ) {
     );
 }
 
+if ( !$ENV{MYSQLTUNER_DOCS_DIR} ) {
+    my $portal_dir = File::Spec->catdir( $PROJECT_ROOT, 'docs' );
+    if ( -d $portal_dir ) {
+        find(
+            sub {
+                push @md_files, $File::Find::name if -f && /\.md$/;
+            },
+            $portal_dir
+        );
+    }
+}
+
+sub _strip_inline_code {
+    my ($line) = @_;
+    return $line if index( $line, '`' ) == -1;
+
+    my $out = '';
+    my $i   = 0;
+    my $n   = length($line);
+    while ( $i < $n ) {
+        if ( substr( $line, $i, 1 ) ne '`' ) {
+            $out .= substr( $line, $i, 1 );
+            $i++;
+            next;
+        }
+        my $tick_len = 0;
+        $tick_len++ while ( $i + $tick_len < $n && substr( $line, $i + $tick_len, 1 ) eq '`' );
+
+        my $search = $i + $tick_len;
+        my $close  = -1;
+        while ( $search < $n ) {
+            if ( substr( $line, $search, 1 ) ne '`' ) {
+                $search++;
+                next;
+            }
+            my $run_len = 0;
+            $run_len++ while ( $search + $run_len < $n && substr( $line, $search + $run_len, 1 ) eq '`' );
+            if ( $run_len == $tick_len ) {
+                $close = $search + $run_len;
+                last;
+            }
+            $search += $run_len;
+        }
+
+        if ( $close != -1 ) {
+            $out .= ' ';
+            $i = $close;
+        }
+        else {
+            $out .= substr( $line, $i, $tick_len );
+            $i += $tick_len;
+        }
+    }
+    return $out;
+}
+
 foreach my $file ( sort @md_files ) {
     $files_audited++;
     my $rel_file = File::Spec->abs2rel( $file, $PROJECT_ROOT );
@@ -169,18 +225,33 @@ foreach my $file ( sort @md_files ) {
 
     open my $fh, '<', $file or next;
     my $line_num = 0;
-    my $in_code_block = 0;
+    my $fence_char;
+    my $fence_len = 0;
 
     while ( my $line = <$fh> ) {
         $line_num++;
 
-        if ( $line =~ /^\s*```/ ) {
-            $in_code_block = !$in_code_block;
+        if ( defined $fence_char ) {
+            if ( $line =~ /^\s{0,3}\Q$fence_char\E{$fence_len,}\s*$/ ) {
+                undef $fence_char;
+                $fence_len = 0;
+            }
             next;
         }
-        next if $in_code_block;
 
-        while ( $line =~ /\[([^\]]+)\]\(([^)]+)\)/g ) {
+        if ( $line =~ /^\s{0,3}(`{3,}|~{3,})(.*)$/ ) {
+            my ( $marker, $info ) = ( $1, $2 );
+            my $ch = substr( $marker, 0, 1 );
+            if ( $ch eq '~' || index( $info, '`' ) == -1 ) {
+                $fence_char = $ch;
+                $fence_len  = length($marker);
+                next;
+            }
+        }
+
+        my $scan_line = _strip_inline_code($line);
+
+        while ( $scan_line =~ /\[([^\]]+)\]\(([^)]+)\)/g ) {
             my ( $text, $link ) = ( $1, $2 );
             $links_audited++;
 
@@ -210,16 +281,18 @@ foreach my $file ( sort @md_files ) {
 
             # Skip web URLs and pure anchors
             next if $link =~ /^(?:https?:\/\/|http:|https:|#)/i;
-            next if $link =~ /^\/?brain\//;
-            next if $link =~ /^(?:path|file:\/\/\/path)/; # Example patterns in documentation
+
+            # Reject workstation-specific file:// URIs in active documentation
+            if ( $link =~ /^file:/i ) {
+                print STDERR "  [FAIL] $rel_file:$line_num -> Forbidden file:// URI '$link' (use a Git-native relative path)\n";
+                $errors++;
+                next;
+            }
 
             # Clean target link
             my $clean_link = $link;
-            $clean_link =~ s{^file:\/\/\/MySQLTuner-perl\/}{\/};
-            $clean_link =~ s{^file:\/\/MySQLTuner-perl\/}{\/};
-            $clean_link =~ s{^\/MySQLTuner-perl\/}{\/};
-            $clean_link =~ s/^file:\/\///;    # Strip file:// prefix
             $clean_link =~ s/#.*$//;          # Strip anchors
+            $clean_link =~ s/\?.*$//;        # Strip query strings
 
             next if $clean_link eq '';        # Was just an anchor
 
@@ -234,12 +307,6 @@ foreach my $file ( sort @md_files ) {
             }
 
             unless ( -e $target_path ) {
-                # Check if it was an absolute filesystem link with MySQLTuner-perl
-                if ( $clean_link =~ /MySQLTuner-perl\/(.+)$/ ) {
-                    my $alt_path = File::Spec->catfile( $PROJECT_ROOT, $1 );
-                    next if -e $alt_path;
-                }
-
                 # Check if it's an example execution log that might have been pruned
                 next if $clean_link =~ /examples\/\d+_\w+\//;
 

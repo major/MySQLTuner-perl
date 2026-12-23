@@ -54,7 +54,7 @@ my @diagnostics_missing;
 # Category 1: Perl Warnings
 # ===================================================================
 my @perl_warnings;
-while ($content =~ /^(.*(?:Use of uninitialized value|uninitialized value|deprecated).*)$/gmi) {
+while ( $content =~ /^(.*(?:Use of uninitialized value|uninitialized value|deprecated.*at \S+ line \d+).*)$/gmi ) {
     my $line = $1;
     # Skip false positives from MySQLTuner output about DB deprecation
     next if $line =~ /✔|✘|\[OK\]|\[!!?\]|uses DEPRECATED|uses DISABLED|DEPRECATED auth/i;

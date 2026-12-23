@@ -1,0 +1,25 @@
+{% extends "base.html" %}
+{% block extrahead %}
+  {{ super() }}
+  {% set seo_title = (page.title ~ " - " ~ config.site_name) if (page and page.title and not page.is_homepage) else config.site_name %}
+  {% set seo_desc = (page.meta.description if (page and page.meta and page.meta.description) else config.site_description) | default("", true) %}
+  {% set seo_url = (page.canonical_url if (page and page.canonical_url) else config.site_url) | default("https://mysqltuner.lightpath.fr/latest/", true) %}
+  {% set seo_type = "website" if (page and page.is_homepage) else "article" %}
+  {% set seo_image = "https://mysqltuner.lightpath.fr/latest/assets/images/mtlogo.png" %}
+  <meta property="og:type" content="{{ seo_type }}">
+  <meta property="og:site_name" content="{{ config.site_name | e }}">
+  <meta property="og:title" content="{{ seo_title | striptags | e }}">
+  <meta property="og:description" content="{{ seo_desc | striptags | e }}">
+  <meta property="og:url" content="{{ seo_url | e }}">
+  <meta property="og:image" content="{{ seo_image | e }}">
+  <meta name="twitter:card" content="summary">
+  <meta name="twitter:title" content="{{ seo_title | striptags | e }}">
+  <meta name="twitter:description" content="{{ seo_desc | striptags | e }}">
+  <meta name="twitter:image" content="{{ seo_image | e }}">
+  {% if seo_json_ld %}
+  <script type="application/ld+json">{{ seo_json_ld | safe }}</script>
+  {% endif %}
+  {% if cf_beacon_token %}
+  <script defer src="https://static.cloudflareinsights.com/beacon.min.js" data-cf-beacon='{"token": "{{ cf_beacon_token }}"}'></script>
+  {% endif %}
+{% endblock %}

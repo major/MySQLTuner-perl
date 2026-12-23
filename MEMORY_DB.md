@@ -1,6 +1,6 @@
 # MySQLTuner-perl Version Memory
 
-## Current Version: 2.9.4
+## Current Version: 2.9.5
 
 ## Project Evolution & Systemic Findings
 
@@ -18,6 +18,7 @@ Migrated several external commands to native Core Perl to reduce fork overhead a
 - `uptime` -> `/proc/uptime` parsing or `$^T` calculation
 
 ### Recent Audits
+- **v2.9.5**: Release tooling initialization (`v2.9.5` branch, `ChangelogSort`, `--list-indicators` `clean_label`, `release_gen.pl --check` CI gate, Docker Publish workflow guard & OCI labels, `README.vi.md` 809-line parity, hermetic zero-swap & gitless simulation), CentOS 7 Perl 5.16.3 `map` syntax fix, hermetic unit test fixes, and MariaDB diagnostics improvements.
 - **v2.9.4**:
   - Remediated Ponytail audit issues 1-17 across SQL mutation removal, shell escaping, process memory, buffer pool calculations, and Windows swap metrics.
   - Hardened hermetic test execution in minimal chroot/sbuild environments without source tree mutation (#1010).
@@ -73,28 +74,28 @@ Migrated several external commands to native Core Perl to reduce fork overhead a
 
 The following files track and contain the MySQLTuner version string. Below are the mechanisms to modify or regenerate each:
 
-1. **[mysqltuner.pl](file:///mysqltuner.pl)** (Main script & POD documentation):
+1. **[mysqltuner.pl](mysqltuner.pl)** (Main script & POD documentation):
    - **Locations**: File header (`# mysqltuner.pl - Version X.Y.Z`), internal variable (`our $tunerversion = "X.Y.Z";`), and POD documentation.
    - **Update Command**: Makefile targets `make release VERSION=X.Y.Z` or `make increment_sub_version` automatically replace old versions using `sed`.
 
-2. **[CURRENT_VERSION.txt](file:///CURRENT_VERSION.txt)** (Minimal version manifest):
-   - **Update Command**: Run `make generate_version_file` to extract the version from the [mysqltuner.pl](file:///mysqltuner.pl) header.
+2. **[CURRENT_VERSION.txt](CURRENT_VERSION.txt)** (Minimal version manifest):
+   - **Update Command**: Run `make generate_version_file` to extract the version from the [mysqltuner.pl](mysqltuner.pl) header.
 
-3. **[USAGE.md](file:///USAGE.md)** (Markdown CLI manual):
+3. **[USAGE.md](USAGE.md)** (Markdown CLI manual):
    - **Update Command**: Run `rm -f USAGE.md && pod2markdown mysqltuner.pl > USAGE.md` or `make generate_usage`.
 
-4. **[README.md](file:///README.md)** (Version badge and links):
+4. **[README.md](README.md)** (Version badge and links):
    - **Update Command**: Handled automatically during `make release VERSION=X.Y.Z` using `sed` substitution.
 
-5. **[SECURITY.md](file:///SECURITY.md)** (Supported versions table):
+5. **[SECURITY.md](SECURITY.md)** (Supported versions table):
    - **Update Command**: Updated manually or via sed-based version bumps.
 
-6. **[MEMORY_DB.md](file:///MEMORY_DB.md)** (Project version memory):
+6. **[MEMORY_DB.md](MEMORY_DB.md)** (Project version memory):
    - **Update Command**: Updated automatically during `make release VERSION=X.Y.Z` using `sed` substitution.
 
-7. **[Changelog](file:///Changelog)** (History log):
+7. **[Changelog](Changelog)** (History log):
    - **Update Command**: Updated automatically during `make release VERSION=X.Y.Z` using `sed` substitution.
 
-8. **[releases/v[VERSION].md](file:///releases/)** (Release notes):
+8. **[releases/v[VERSION].md](releases/)** (Release notes):
    - **Update Command**: Generated via `perl build/release_gen.pl`.
 

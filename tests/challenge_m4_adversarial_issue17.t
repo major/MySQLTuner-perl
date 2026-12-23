@@ -14,6 +14,7 @@ use Cwd 'abs_path';
 my $script_dir = dirname(abs_path(__FILE__));
 my $script     = abs_path(File::Spec->catfile($script_dir, '..', 'mysqltuner.pl'));
 require $script;
+require File::Spec->catfile($script_dir, 'MySQLTuner', 'TestHelper.pm');
 
 # -----------------------------------------------------------------------------
 # 1. audit_table_definition_cache: Extreme Boundary & Edge-Case Stress Testing
@@ -214,17 +215,18 @@ subtest 'Challenger 17.4: audit_pfs_stage_profiling adversarial stress' => sub {
 subtest 'Challenger 17.5: Operational integration & duplicate warning prevention' => sub {
     plan tests => 9;
 
-    # Reset globals
-    %main::myvar   = ();
-    %main::mystat  = ();
-    %main::mycalc  = ();
-    %main::result  = ();
-    @main::adjvars = ();
-    @main::generalrec = ();
-    @main::ssl_csv_rows = ();
+    # Reset globals with baseline fixture defaults
+    MySQLTuner::TestHelper::reset_state();
+    local %main::opt     = ( tbstat => 0, pfstat => 0, buffers => 0 );
+    %main::result        = ();
+    @main::ssl_csv_rows  = ();
 
     no warnings 'redefine';
-    local *main::select_one = sub { return undef; };
+    local *main::select_one = sub {
+        my ($sql) = @_;
+        return '' if defined $sql && $sql =~ /Ssl_cipher/i;
+        return 0;
+    };
     local *main::select_array = sub { return (); };
     use warnings 'redefine';
 
@@ -251,8 +253,8 @@ subtest 'Challenger 17.5: Operational integration & duplicate warning prevention
     ok( defined $main::result{'TLSCiphersProtocols'}, 'TLSCiphersProtocols structured findings stored in %result' );
 
     # 2. Verify Table Definition Cache integration in mysql_stats
-    %main::myvar  = ( 'table_definition_cache' => 400 );
-    %main::mystat = (
+    %main::myvar  = ( %main::myvar, 'table_definition_cache' => 400 );
+    %main::mystat = ( %main::mystat,
         'Open_table_definitions'   => 395,
         'Opened_table_definitions' => 20000,
         'Uptime'                   => 100
@@ -266,14 +268,14 @@ subtest 'Challenger 17.5: Operational integration & duplicate warning prevention
         'TableDefinitionCache structured findings stored in %result' );
 
     # 3. Verify AHI integration in mysql_innodb
-    %main::myvar = (
+    %main::myvar = ( %main::myvar,
         'have_innodb'                      => 'YES',
         'innodb_adaptive_hash_index'       => 'ON',
         'innodb_adaptive_hash_index_parts' => 1,
         'innodb_buffer_pool_instances'     => 4
     );
     $main::enginestats{'InnoDB'} = 10;
-    %main::mystat = (
+    %main::mystat = ( %main::mystat,
         'Innodb_adaptive_hash_searches'       => 1000,
         'Innodb_adaptive_hash_searches_btree' => 99000,
     );
@@ -286,7 +288,7 @@ subtest 'Challenger 17.5: Operational integration & duplicate warning prevention
         'InnoDBAHI structured findings stored in %result' );
 
     # 4. Verify PFS stage profiling integration in mysql_pfs
-    %main::myvar = ( 'performance_schema' => 'ON' );
+    %main::myvar = ( %main::myvar, 'performance_schema' => 'ON' );
     $main::opt{pfstat} = 1;
     @main::generalrec = ();
 

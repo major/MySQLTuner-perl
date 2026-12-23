@@ -8,7 +8,8 @@ category: tool
 // turbo
 
 ```bash
-python3 build/md_lint.py --all
+perl build/check_doc_links.pl
+make docs-check
 ```
 
 1. Review the audit results and fix any identified issues (broken links, forbidden keywords, or missing AFF metadata).

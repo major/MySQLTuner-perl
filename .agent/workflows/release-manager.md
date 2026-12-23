@@ -75,10 +75,25 @@ Once the release branch is ready and all compliance checks pass:
    git branch -d vX.XX.XX
    ```
 
+### 6. Post-Release Master Synchronization
+
+After an upstream release lands, synchronize fork `master` with `upstream/master` using [build/sync_master_post_release.pl](../../build/sync_master_post_release.pl) so future release rebases share a single common ancestor:
+1. Preview ahead/behind counts and planned action without mutating the working tree:
+   ```bash
+   perl build/sync_master_post_release.pl --dry-run
+   ```
+2. Perform local fast-forward (or rebase fork-only docs commits onto `upstream/master`):
+   ```bash
+   perl build/sync_master_post_release.pl
+   ```
+3. Once local ancestry (`behind == 0`) is verified, explicitly push the synchronized `master` branch to `origin` (uses `--force-with-lease` if rebased):
+   ```bash
+   perl build/sync_master_post_release.pl --push
+   ```
+
 ## ✅ Verification
 
 - Tests pass successfully across all supported versions.
 - Release notes exist in `releases/v[VERSION].md`.
 - Git history correctly reflects semantic versions and tags.
-
-
+- Fork `master` has `upstream/master` as a direct ancestor (`behind == 0`).

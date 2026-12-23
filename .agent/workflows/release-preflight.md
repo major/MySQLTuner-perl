@@ -1,6 +1,6 @@
 ---
 trigger: explicit_call
-description: Pre-flight checks before triggering a git-flow release
+description: Pre-flight checks before triggering a release-manager release
 category: tool
 ---
 
@@ -54,6 +54,7 @@ else
     echo "Changelog:        $LOG_VER"
     exit 1
 fi
+```
 
 ## 2.1. Verify Release Notes
 
@@ -68,7 +69,7 @@ if [ ! -f "$REL_NOTES" ]; then
 else
     echo "SUCCESS: Release notes found: $REL_NOTES"
 fi
-
+```
 
 ## 3. Automated Consistency Test
 
@@ -93,8 +94,9 @@ npx commitlint --from="tags/$LAST_TAG" --to=HEAD
 Audit project documentation for cleanliness and standard compliance.
 
 ```bash
-# Executing markdown linting across .agent and documentation
-python3 build/md_lint.py --all
+# Executing markdown link and documentation portal checks
+perl build/check_doc_links.pl
+make docs-check
 ```
 
 ## 6. Code Style Validation
@@ -114,6 +116,6 @@ Run the primary test suite to ensure the build isn't broken.
 make test
 ```
 
-## 5. Proceed to Release
+## 8. Proceed to Release
 
-If all checks pass, proceed with `/git-flow`.
+If all checks pass, proceed with `/release-manager`.
