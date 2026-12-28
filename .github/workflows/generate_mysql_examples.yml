@@ -67,7 +67,7 @@ jobs:
           git add ./examples/github/result/mysql/${{ matrix.MYSQL_VERSION }}/* || true
 
       - name: Run the Action Commit
-        uses: devops-infra/action-commit-push@671c4cdd27d56d04763db570a74f8b5c86cbe919 # master
+        uses: devops-infra/action-commit-push@78106b1da751a2b2e4c09d2477c08edfb34cd206 # master
         with:
           github_token: "${{ secrets.GITHUB_TOKEN }}"
           add_timestamp: true
