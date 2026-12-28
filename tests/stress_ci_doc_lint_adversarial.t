@@ -45,6 +45,7 @@ sub file_sha256 {
 my $PRE_MYSQLTUNER_SHA = file_sha256(File::Spec->catfile($PROJECT_ROOT, 'mysqltuner.pl'));
 my $PRE_README_FR_SHA  = file_sha256(File::Spec->catfile($PROJECT_ROOT, 'README.fr.md'));
 my $PRE_README_VI_SHA  = file_sha256(File::Spec->catfile($PROJECT_ROOT, 'README.vi.md'));
+my $PRE_README_AR_SHA  = file_sha256(File::Spec->catfile($PROJECT_ROOT, 'README.ar.md'));
 my $PRE_QA_MATRIX_SHA  = file_sha256(File::Spec->catfile($PROJECT_ROOT, 'documentation', 'QUALITY_AND_TESTING.md'));
 
 # Helper to run system command inside $PROJECT_ROOT and capture output and exit code
@@ -325,7 +326,7 @@ subtest 'Subtest 9: Adversarial Failure Injection — Multilingual README Desync
     my $sandbox_readmes = tempdir(CLEANUP => 1);
     
     # Copy all README files into isolated sandbox
-    for my $rfile (qw(README.md README.fr.md README.it.md README.ru.md README.vi.md)) {
+    for my $rfile (qw(README.md README.fr.md README.it.md README.ru.md README.vi.md README.ar.md)) {
         copy(File::Spec->catfile($PROJECT_ROOT, $rfile), File::Spec->catfile($sandbox_readmes, $rfile)) or die "Copy failed: $!";
     }
 
@@ -447,10 +448,12 @@ subtest 'Subtest 11: Workspace Cleanliness Verification' => sub {
     my $post_mysqltuner_sha = file_sha256(File::Spec->catfile($PROJECT_ROOT, 'mysqltuner.pl'));
     my $post_readme_fr_sha  = file_sha256(File::Spec->catfile($PROJECT_ROOT, 'README.fr.md'));
     my $post_readme_vi_sha  = file_sha256(File::Spec->catfile($PROJECT_ROOT, 'README.vi.md'));
+    my $post_readme_ar_sha  = file_sha256(File::Spec->catfile($PROJECT_ROOT, 'README.ar.md'));
     my $post_qa_matrix_sha  = file_sha256(File::Spec->catfile($PROJECT_ROOT, 'documentation', 'QUALITY_AND_TESTING.md'));
     is($post_mysqltuner_sha, $PRE_MYSQLTUNER_SHA, "Core file mysqltuner.pl remained 100% unchanged during test execution (SHA-256 invariant)");
     is($post_readme_fr_sha,  $PRE_README_FR_SHA,  "Core file README.fr.md remained 100% unchanged during test execution (SHA-256 invariant)");
     is($post_readme_vi_sha,  $PRE_README_VI_SHA,  "Core file README.vi.md remained 100% unchanged during test execution (SHA-256 invariant)");
+    is($post_readme_ar_sha,  $PRE_README_AR_SHA,  "Core file README.ar.md remained 100% unchanged during test execution (SHA-256 invariant)");
     is($post_qa_matrix_sha,  $PRE_QA_MATRIX_SHA,  "QA matrix documentation/QUALITY_AND_TESTING.md remained 100% unchanged (SHA-256 invariant)");
 };
 
@@ -486,6 +489,7 @@ subtest 'Subtest 12: Gitless & Zero-Swap Hermetic Invariance' => sub {
 
     is(file_sha256(File::Spec->catfile($PROJECT_ROOT, 'mysqltuner.pl')), $PRE_MYSQLTUNER_SHA, "mysqltuner.pl SHA-256 invariant preserved after gitless run");
     is(file_sha256(File::Spec->catfile($PROJECT_ROOT, 'README.vi.md')),  $PRE_README_VI_SHA,  "README.vi.md SHA-256 invariant preserved after gitless run");
+    is(file_sha256(File::Spec->catfile($PROJECT_ROOT, 'README.ar.md')),  $PRE_README_AR_SHA,  "README.ar.md SHA-256 invariant preserved after gitless run");
     is(file_sha256(File::Spec->catfile($PROJECT_ROOT, 'documentation', 'QUALITY_AND_TESTING.md')), $PRE_QA_MATRIX_SHA, "QUALITY_AND_TESTING.md SHA-256 invariant preserved after gitless run");
 };
 

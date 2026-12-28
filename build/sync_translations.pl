@@ -2,7 +2,7 @@
 # ===========================================================================
 # Script:      build/sync_translations.pl
 # Description: Automated Synchronization & Invariant Verification for
-#              Multilingual README files (English, French, Italian, Russian, Vietnamese).
+#              Multilingual README files (English, French, Italian, Russian, Vietnamese, Arabic).
 # Author:      Jean-Marie Renouard / Antigravity
 # Project:     MySQLTuner-perl
 # ===========================================================================
@@ -27,6 +27,7 @@ my @README_FILES = (
     { file => 'README.it.md', lang => 'it', name => 'Italian' },
     { file => 'README.ru.md', lang => 'ru', name => 'Russian' },
     { file => 'README.vi.md', lang => 'vi', name => 'Vietnamese' },
+    { file => 'README.ar.md', lang => 'ar', name => 'Arabic' },
 );
 
 my @EXPECTED_SKILLS = qw(
@@ -107,9 +108,9 @@ sub extract_skills_from_content {
 sub extract_faq_questions {
     my ($content) = @_;
     my @questions;
-    if ($content =~ /(?:FAQ|Часто задаваемые вопросы)\s*--\s*\n(.*?)(?=MySQLTuner\s+(?:and|et|e|и|và)\s+Vagrant)/si) {
+    if ($content =~ /(?:FAQ|Часто задаваемые вопросы|الأسئلة الشائعة \(FAQ\))\s*--\s*\n(.*?)(?=MySQLTuner\s+(?:and|et|e|и|và|و)\s+Vagrant)/si) {
         my $faq_part = $1;
-        while ($faq_part =~ /\*\*(?:Question|Domanda|Вопрос|Câu hỏi)\s*:\s*([^\n?*]+)\??\*\*/gi) {
+        while ($faq_part =~ /\*\*(?:Question|Domanda|Вопрос|Câu hỏi|سؤال)\s*:\s*([^\n?؟*]+)[?؟]?\*\*/gi) {
             my $q = $1;
             $q =~ s/^\s+|\s+$//g;
             push @questions, $q;
@@ -121,7 +122,7 @@ sub extract_faq_questions {
 sub count_usage_examples {
     my ($content) = @_;
     my $count = 0;
-    while ($content =~ /^\*\*(?:Usage|Utilisation|Utilizzo|Использование|Cách dùng)\s*:\*\*/mg) {
+    while ($content =~ /^\*\*(?:Usage|Utilisation|Utilizzo|Использование|Cách dùng|الاستخدام)\s*:\*\*/mg) {
         $count++;
     }
     return $count;
