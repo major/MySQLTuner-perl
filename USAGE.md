@@ -142,6 +142,12 @@
 
     Amount of configured swap space on host (e.g., `4G`, `2048M`).
 
+- **--forcestorage** _ssd|nvme|hdd|none_
+
+    Override storage type detection. Use `hdd` or `none` when a virtual machine
+    reports network-attached storage as SSD/NVMe. `ssd` and `nvme` are equivalent;
+    `none` skips storage-specific recommendations.
+
 - **--skipworkload**
 
     Bypass high-cardinality table churn and auto-increment exhaustion checks.

@@ -233,8 +233,8 @@ subtest 'Subtest 6: Adversarial Failure Injection — Option Count Mismatch in %
     close $wfh;
 
     my ($exit_code, $output) = run_cmd("MYSQLTUNER_SCRIPT_PATH=\Q$tmp_pl\E prove -v tests/pod_cli_sync.t");
-    isnt($exit_code, 0, "prove tests/pod_cli_sync.t fails when %CLI_METADATA option count diverges from 77");
-    like($output, qr/Found exactly 77 primary options in %CLI_METADATA/, "pod_cli_sync.t catches exact count invariant mismatch");
+    isnt($exit_code, 0, "prove tests/pod_cli_sync.t fails when %CLI_METADATA option count diverges from 78");
+    like($output, qr/Found exactly 78 primary options in %CLI_METADATA/, "pod_cli_sync.t catches exact count invariant mismatch");
 
     # Revert isolated copy
     open my $wfh_rec, '>:raw', $tmp_pl or die $!;

@@ -87,6 +87,7 @@ ed25519
 entrypoint
 env
 forcemem
+forcestorage
 forceswap
 gigabyte
 git
