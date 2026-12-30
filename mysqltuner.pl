@@ -247,6 +247,15 @@ our %CLI_METADATA = (
         cat         => 'PERFORMANCE',
         validate    => qr/^\d+(?:\.\d+)?(?:[bBkKmMgGtTpP])?$/i
     },
+    'forcestorage' => {
+        type    => '=s',
+        default => '',
+        desc    =>
+'Override storage detection (ssd, nvme, hdd, or none to skip storage-specific advice)',
+        placeholder => '<ssd|nvme|hdd|none>',
+        cat         => 'PERFORMANCE',
+        validate    => qr/^(?:ssd|nvme|hdd|none)$/i
+    },
     'buffers' => {
         type    => '!',
         default => 0,
@@ -3797,8 +3806,18 @@ sub detect_infrastructure {
     $architecture = $arch;
     $infra{'architecture'} = $arch;
 
+    # A forced storage type replaces detection: virtual machines often report
+    # network-attached volumes as non-rotational (issue #1072)
+    my $forced_storage = lc( $opt{'forcestorage'} // '' );
+    if ( $forced_storage ne '' ) {
+        $infra{'storage_type'} =
+            $forced_storage eq 'hdd'  ? 'HDD'
+          : $forced_storage eq 'none' ? 'unknown'
+          :                             'SSD/NVMe';
+    }
+
     # Storage Detection (Linux only)
-    if ( !$is_win ) {
+    elsif ( !$is_win ) {
         my $has_ssd     = 0;
         my $has_hdd     = 0;
         my $has_hw_raid = 0;
@@ -14549,7 +14568,11 @@ sub mysql_innodb {
     # Infrastructure-Aware InnoDB Tuning
     if ( defined $storage_type && $storage_type ne 'unknown' ) {
         subheaderprint "Infrastructure-Aware InnoDB Tuning";
-        infoprint "Detected Storage Type: $storage_type";
+        infoprint(
+            ( $opt{'forcestorage'} // '' ) ne ''
+            ? "Storage Type: $storage_type (set by --forcestorage)"
+            : "Detected Storage Type: $storage_type"
+        );
 
         # innodb_flush_neighbors
         if ( defined $myvar{'innodb_flush_neighbors'} ) {
@@ -14753,6 +14776,7 @@ sub mysql_innodb {
  # Task 5: Modern Storage Alignment (doublewrite pages, fdatasync, flush method)
     my $is_mysql = !is_mariadb();
     if (   $is_mysql
+        && ( $opt{'forcestorage'} // '' ) !~ /^(?:hdd|none)$/i
         && mysql_version_ge( 8, 4 )
         && defined $myvar{'innodb_doublewrite_pages'}
         && $myvar{'innodb_doublewrite_pages'} != 128 )
@@ -19609,6 +19633,12 @@ Amount of physical RAM installed in host (e.g., C<16G>, C<1024M>, C<128K>).
 =item B<--forceswap> I<size>
 
 Amount of configured swap space on host (e.g., C<4G>, C<2048M>).
+
+=item B<--forcestorage> I<ssd|nvme|hdd|none>
+
+Override storage type detection. Use C<hdd> or C<none> when a virtual machine
+reports network-attached storage as SSD/NVMe. C<ssd> and C<nvme> are equivalent;
+C<none> skips storage-specific recommendations.
 
 =item B<--skipworkload>
 

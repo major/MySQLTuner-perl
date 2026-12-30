@@ -558,7 +558,7 @@
 
 ## MySQLTuner Infrastructure Awareness
  
-- **Storage Type**: Detects SSD/NVMe vs HDD by checking /sys/block/*/queue/rotational.
+- **Storage Type**: Detects SSD/NVMe vs HDD by checking /sys/block/*/queue/rotational. Use `--forcestorage <ssd|nvme|hdd|none>` to override detection.
 - **Hardware Architecture**: Detects ARM64/Graviton vs x86_64.
 - **Tuning Adjustments**: Suggestions for innodb_flush_neighbors and innodb_io_capacity based on storage type.
  
