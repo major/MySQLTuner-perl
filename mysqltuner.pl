@@ -7742,18 +7742,22 @@ sub check_auth_plugins {
     subheaderprint "Authentication Plugin Security";
 
     my $is_mariadb = is_mariadb();
+
+    # Skip locked accounts, nobody can log in with them:
+    # mariadb.sys, mysql.sys and mysql.session are locked by the server
+    # https://mariadb.com/kb/en/account-locking/
     my @mysqlstatlist;
     if ( $is_mariadb && mysql_version_ge( 10, 4 ) ) {
 
         # MariaDB 10.4+ uses mysql.global_priv
         @mysqlstatlist = select_array(
-"SELECT CONCAT(QUOTE(user), '\@', QUOTE(host)), JSON_VALUE(Priv, '\$.plugin') FROM mysql.global_priv WHERE user != ''"
+"SELECT CONCAT(QUOTE(user), '\@', QUOTE(host)), JSON_VALUE(Priv, '\$.plugin') FROM mysql.global_priv WHERE user != '' AND NOT JSON_CONTAINS(Priv, 'true', '\$.account_locked')"
         );
     }
     else {
         # Standard mysql.user (MySQL and older MariaDB)
         @mysqlstatlist = select_array(
-"SELECT CONCAT(QUOTE(user), '\@', QUOTE(host)), plugin FROM mysql.user WHERE user != ''"
+"SELECT CONCAT(QUOTE(user), '\@', QUOTE(host)), plugin FROM mysql.user WHERE user != '' /*!50706 AND account_locked = 'N' */"
         );
     }
 
