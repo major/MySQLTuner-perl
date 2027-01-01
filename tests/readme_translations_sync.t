@@ -2,7 +2,7 @@
 # ===========================================================================
 # Test:        tests/readme_translations_sync.t
 # Description: Unit and Invariant Test Suite for Multilingual README files
-#              (English, French, Italian, Russian, Vietnamese).
+#              (English, French, Italian, Russian, Vietnamese, Simplified Chinese).
 # Author:      Jean-Marie Renouard / Antigravity
 # Project:     MySQLTuner-perl
 # ===========================================================================
@@ -24,6 +24,7 @@ my @README_FILES = (
     { file => 'README.it.md', lang => 'it', name => 'Italian' },
     { file => 'README.ru.md', lang => 'ru', name => 'Russian' },
     { file => 'README.vi.md', lang => 'vi', name => 'Vietnamese' },
+    { file => 'README.zh-CN.md', lang => 'zh-CN', name => 'Simplified Chinese' },
 );
 
 my @EXPECTED_SKILLS = qw(
@@ -166,7 +167,7 @@ subtest 'Subtest 5: Download & Installation code blocks match verbatim across al
 subtest 'Subtest 6: Specific usage examples count matches across all 5 files' => sub {
     my $en_content = read_file_content('README.md');
     my $en_count = 0;
-    while ($en_content =~ /^\*\*(?:Usage|Utilisation|Utilizzo|Использование|Cách dùng)\s*:\*\*/mg) {
+    while ($en_content =~ /^\*\*(?:Usage|Utilisation|Utilizzo|Использование|Cách dùng|用法)\s*[:：]\*\*/mg) {
         $en_count++;
     }
 
@@ -178,7 +179,7 @@ subtest 'Subtest 6: Specific usage examples count matches across all 5 files' =>
         my $content = read_file_content($f);
 
         my $count = 0;
-        while ($content =~ /^\*\*(?:Usage|Utilisation|Utilizzo|Использование|Cách dùng)\s*:\*\*/mg) {
+        while ($content =~ /^\*\*(?:Usage|Utilisation|Utilizzo|Использование|Cách dùng|用法)\s*[:：]\*\*/mg) {
             $count++;
         }
         is($count, $en_count, "$f usage block count ($count) matches English ($en_count)");
@@ -196,9 +197,9 @@ subtest 'Subtest 7: FAQ question count (17 questions) and sequence match across 
         my $content = read_file_content($f);
 
         my @questions;
-        if ($content =~ /(?:FAQ|Часто задаваемые вопросы)\s*--\s*\n(.*?)(?=MySQLTuner\s+(?:and|et|e|и|và)\s+Vagrant)/si) {
+        if ($content =~ /(?:FAQ|Часто задаваемые вопросы|常见问题（FAQ）)\s*--\s*\n(.*?)(?=MySQLTuner\s+(?:and|et|e|и|và|和)\s+Vagrant)/si) {
             my $faq_part = $1;
-            while ($faq_part =~ /\*\*(?:Question|Domanda|Вопрос|Câu hỏi)\s*:\s*([^\n?*]+)\??\*\*/gi) {
+            while ($faq_part =~ /\*\*(?:Question|Domanda|Вопрос|Câu hỏi|问题)\s*[:：]\s*([^\n?？*]+)[?？]?\*\*/gi) {
                 my $q = $1;
                 $q =~ s/^\s+|\s+$//g;
                 push @questions, $q;

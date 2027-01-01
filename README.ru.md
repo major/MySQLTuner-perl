@@ -1,4 +1,4 @@
-[English](README.md) | [Français](README.fr.md) | [Italiano](README.it.md) | [Русский](README.ru.md) | [Tiếng Việt](README.vi.md)
+[English](README.md) | [Français](README.fr.md) | [Italiano](README.it.md) | [Русский](README.ru.md) | [Tiếng Việt](README.vi.md) | [简体中文](README.zh-CN.md)
 
 ![MySQLTuner-perl](mtlogo2.png)
 
